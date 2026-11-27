@@ -6,12 +6,11 @@ import {
   MIN_SESSION_MINUTES,
   WEEKDAYS,
 } from "./programme.constants.js";
+import { isText, isWholeNumber, trimText } from "../../utils/validation.js";
 
 // Each function returns { errors, value }. An empty errors object means valid;
 // value holds the cleaned data the controller should save or use.
 
-const isWholeNumber = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
-const isText = (s, min, max) => typeof s === "string" && s.trim().length >= min && s.trim().length <= max;
 const keysOf = (object) => Object.keys(object).join(", ");
 
 // Quiz answers: POST /programmes/generate, and "answers" inside POST /programmes.
@@ -26,8 +25,28 @@ export function validateAnswers(body = {}) {
     errors.experience = `experience must be one of: ${keysOf(LEVELS)}`;
   } else value.experience = body.experience;
 
-  if (!isWholeNumber(body.daysPerWeek, 1, 7)) errors.daysPerWeek = "daysPerWeek must be a whole number from 1 to 7";
-  else value.daysPerWeek = body.daysPerWeek;
+  // Training days: either the weekdays the user can train (trainingDays,
+  // e.g. ["sat", "sun"]) or just how many (daysPerWeek). With trainingDays,
+  // daysPerWeek can be left out because it is the number of days chosen.
+  if (body.trainingDays !== undefined) {
+    const days = body.trainingDays;
+    if (!Array.isArray(days) || days.length < 1 || days.some((d) => !WEEKDAYS.includes(d))) {
+      errors.trainingDays = `trainingDays must be a list of 1 to 7 of: ${WEEKDAYS.join(", ")}`;
+    } else if (new Set(days).size !== days.length) {
+      errors.trainingDays = "trainingDays has the same day more than once";
+    } else {
+      value.trainingDays = WEEKDAYS.filter((d) => days.includes(d)); // Monday first
+    }
+  }
+
+  if (value.trainingDays) {
+    if (body.daysPerWeek !== undefined && body.daysPerWeek !== value.trainingDays.length) {
+      errors.daysPerWeek = `daysPerWeek is ${body.daysPerWeek} but trainingDays lists ${value.trainingDays.length} days`;
+    } else value.daysPerWeek = value.trainingDays.length;
+  } else if (!errors.trainingDays) {
+    if (!isWholeNumber(body.daysPerWeek, 1, 7)) errors.daysPerWeek = "daysPerWeek must be a whole number from 1 to 7";
+    else value.daysPerWeek = body.daysPerWeek;
+  }
 
   if (!isWholeNumber(body.sessionMinutes, MIN_SESSION_MINUTES, MAX_SESSION_MINUTES)) {
     errors.sessionMinutes = `sessionMinutes must be a whole number from ${MIN_SESSION_MINUTES} to ${MAX_SESSION_MINUTES}`;
@@ -55,11 +74,11 @@ function validateExercise(exercise, path, errors) {
   if (pattern !== undefined && !isText(pattern, 1, 30)) errors[`${path}.pattern`] = "pattern must be short text";
 
   return {
-    pattern: pattern?.trim(),
+    pattern: trimText(pattern),
     exerciseId,
-    name: name?.trim(),
+    name: trimText(name),
     sets,
-    reps: reps?.trim(),
+    reps: trimText(reps),
     restSeconds,
   };
 }
@@ -88,8 +107,11 @@ export function validateProgramme(body = {}) {
         errors[path] = "Each day must be an object";
         return;
       }
+      const allowedDays = answers.value.trainingDays || WEEKDAYS;
       if (!WEEKDAYS.includes(day.weekday)) errors[`${path}.weekday`] = `weekday must be one of: ${WEEKDAYS.join(", ")}`;
-      else if (seen.has(day.weekday)) errors[`${path}.weekday`] = `${day.weekday} is used more than once`;
+      else if (!allowedDays.includes(day.weekday)) {
+        errors[`${path}.weekday`] = `${day.weekday} is not one of your training days (${allowedDays.join(", ")})`;
+      } else if (seen.has(day.weekday)) errors[`${path}.weekday`] = `${day.weekday} is used more than once`;
       seen.add(day.weekday);
 
       if (!isText(day.title, 1, 40)) errors[`${path}.title`] = "title is required (up to 40 characters)";
@@ -100,7 +122,7 @@ export function validateProgramme(body = {}) {
       }
       schedule.push({
         weekday: day.weekday,
-        title: day.title?.trim(),
+        title: trimText(day.title),
         exercises: day.exercises.map((ex, j) => validateExercise(ex, `${path}.exercises[${j}]`, errors)),
       });
     });
@@ -111,8 +133,8 @@ export function validateProgramme(body = {}) {
   return {
     errors,
     value: {
-      templateKey: body.templateKey?.trim?.(),
-      name: body.name?.trim?.(),
+      templateKey: trimText(body.templateKey),
+      name: trimText(body.name),
       answers: answers.value,
       schedule,
     },
@@ -123,5 +145,5 @@ export function validateProgramme(body = {}) {
 export function validateRename(body = {}) {
   const errors = {};
   if (!isText(body.name, 1, 60)) errors.name = "name is required (1 to 60 characters)";
-  return { errors, value: { name: body.name?.trim?.() } };
+  return { errors, value: { name: trimText(body.name) } };
 }

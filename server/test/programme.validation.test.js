@@ -83,6 +83,52 @@ test("bad exercises are reported with their position", () => {
   assert.ok(errors["schedule[0].exercises[0].exerciseId"]);
 });
 
+test("trainingDays sets daysPerWeek and is sorted Monday first", () => {
+  const { errors, value } = validateAnswers({ ...validAnswers, daysPerWeek: undefined, trainingDays: ["sun", "sat"] });
+  assert.deepEqual(errors, {});
+  assert.deepEqual(value.trainingDays, ["sat", "sun"]);
+  assert.equal(value.daysPerWeek, 2);
+});
+
+test("invalid trainingDays are rejected", () => {
+  const without = { ...validAnswers, daysPerWeek: undefined };
+  assert.ok(validateAnswers({ ...without, trainingDays: [] }).errors.trainingDays);
+  assert.ok(validateAnswers({ ...without, trainingDays: ["someday"] }).errors.trainingDays);
+  assert.ok(validateAnswers({ ...without, trainingDays: ["mon", "mon"] }).errors.trainingDays);
+  assert.ok(validateAnswers({ ...without, trainingDays: "mon" }).errors.trainingDays);
+  // daysPerWeek is not also reported when the real problem is trainingDays.
+  assert.equal(validateAnswers({ ...without, trainingDays: [] }).errors.daysPerWeek, undefined);
+});
+
+test("daysPerWeek must agree with trainingDays when both are sent", () => {
+  assert.deepEqual(validateAnswers({ ...validAnswers, daysPerWeek: 2, trainingDays: ["mon", "thu"] }).errors, {});
+  assert.match(validateAnswers({ ...validAnswers, daysPerWeek: 3, trainingDays: ["mon", "thu"] }).errors.daysPerWeek, /lists 2 days/);
+});
+
+test("a saved programme can only use the user's chosen training days", () => {
+  const body = validProgramme(); // schedule is on fri and mon
+  body.answers = { ...validAnswers, daysPerWeek: undefined, trainingDays: ["mon", "sat"] };
+  const { errors } = validateProgramme(body);
+  assert.match(errors["schedule[0].weekday"], /not one of your training days/); // fri
+  assert.equal(errors["schedule[1].weekday"], undefined); // mon is fine
+});
+
+test("numbers sent where text is expected are reported, not crashed on", () => {
+  const body = validProgramme();
+  body.templateKey = 7;
+  body.name = 8;
+  body.schedule[0].title = 5;
+  body.schedule[0].exercises[0] = { ...exercise, name: 123, reps: 8, pattern: 9 };
+  const { errors } = validateProgramme(body); // used to throw "name?.trim is not a function"
+  assert.ok(errors.templateKey);
+  assert.ok(errors.name);
+  assert.ok(errors["schedule[0].title"]);
+  assert.ok(errors["schedule[0].exercises[0].name"]);
+  assert.ok(errors["schedule[0].exercises[0].reps"]);
+  assert.ok(errors["schedule[0].exercises[0].pattern"]);
+  assert.ok(validateRename({ name: 42 }).errors.name);
+});
+
 test("missing templateKey, answers and schedule are all reported", () => {
   const { errors } = validateProgramme({});
   assert.ok(errors.templateKey);

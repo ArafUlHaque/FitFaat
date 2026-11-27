@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { cleanJSON } from "../../utils/cleanJSON.js";
 
 // Shared collection: "users". Change fields only after agreeing with the team.
 const userSchema = new mongoose.Schema(
@@ -11,10 +12,9 @@ const userSchema = new mongoose.Schema(
   {
     timestamps: true,
     toJSON: {
+      // Same as every other model, plus: never send the password hash.
       transform(doc, ret) {
-        ret.id = ret._id.toString();
-        delete ret._id;
-        delete ret.__v;
+        cleanJSON.transform(doc, ret);
         delete ret.passwordHash;
         return ret;
       },

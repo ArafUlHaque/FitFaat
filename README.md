@@ -154,12 +154,16 @@ top of `server/src/modules/programmes/programme.rules.js`.
 | Method | Endpoint | Body | Auth |
 | --- | --- | --- | --- |
 | GET | `/api/v1/programmes/templates` | None | None |
-| POST | `/api/v1/programmes/generate` | `goal`, `experience`, `equipment`, `daysPerWeek`, `sessionMinutes` | None |
+| POST | `/api/v1/programmes/generate` | `goal`, `experience`, `equipment`, `trainingDays` or `daysPerWeek`, `sessionMinutes` | None |
 | POST | `/api/v1/programmes` | `templateKey`, `name?`, `answers`, `schedule` | Bearer token |
 | GET | `/api/v1/programmes` | None | Bearer token |
 | GET | `/api/v1/programmes/:id` | None | Bearer token |
 | PATCH | `/api/v1/programmes/:id` | `name` | Bearer token |
 | DELETE | `/api/v1/programmes/:id` | None | Bearer token |
+
+Training days can be sent as the weekdays the user can train,
+`"trainingDays": ["mon", "wed", "sat"]`, so sessions land on those days.
+Sending only a count, `"daysPerWeek": 3`, keeps each template's own weekdays.
 
 Never commit real credentials, local environment files, or uploaded
 user images.
