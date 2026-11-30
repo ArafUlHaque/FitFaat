@@ -1,12 +1,9 @@
 import { ApiError } from "../../utils/ApiError.js";
+import { failIfInvalid } from "../../utils/validation.js";
 import { Programme } from "./programme.model.js";
 import { generateProgrammes, toTemplateSummary } from "./programme.rules.js";
 import { validateAnswers, validateProgramme, validateRename } from "./programme.validation.js";
 import { ProgrammeTemplate } from "./programmeTemplate.model.js";
-
-function failIfInvalid(errors) {
-  if (Object.keys(errors).length) throw new ApiError(400, "Validation failed", errors);
-}
 
 async function loadTemplates() {
   const templates = await ProgrammeTemplate.find().sort({ name: 1 }).lean();

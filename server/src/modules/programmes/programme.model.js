@@ -36,6 +36,9 @@ const programmeSchema = new mongoose.Schema(
       experience: { type: String, required: true },
       equipment: { type: [String], default: [] },
       daysPerWeek: { type: Number, required: true },
+      // The weekdays the user can train, if they chose them (e.g. ["sat", "sun"]).
+      // Left out when they only gave daysPerWeek.
+      trainingDays: { type: [{ type: String, enum: WEEKDAYS }], default: undefined },
       sessionMinutes: { type: Number, required: true },
     },
     schedule: { type: [daySchema], required: true },

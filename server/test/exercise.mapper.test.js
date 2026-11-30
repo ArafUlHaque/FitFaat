@@ -39,6 +39,17 @@ test("htmlToParagraphs strips tags and decodes entities", () => {
   assert.deepEqual(htmlToParagraphs(""), []);
 });
 
+test("htmlToParagraphs decodes numeric and named entities, and &amp; only once", () => {
+  assert.deepEqual(htmlToParagraphs("<p>Don&#8217;t lock out &ndash; keep&nbsp;soft</p>"), [
+    "Don’t lock out – keep soft",
+  ]);
+  assert.deepEqual(htmlToParagraphs("<p>&#x2019; &rsquo; &quot;hi&quot;</p>"), ["’ ’ \"hi\""]);
+  // Text that literally says "&lt;b&gt;" must not turn into a tag.
+  assert.deepEqual(htmlToParagraphs("<p>Use &amp;lt;b&amp;gt;</p>"), ["Use &lt;b&gt;"]);
+  // Unknown or invalid entities are left as they are instead of crashing.
+  assert.deepEqual(htmlToParagraphs("<p>&unknown; &#99999999;</p>"), ["&unknown; &#99999999;"]);
+});
+
 test("toExerciseSummary returns the short English shape", () => {
   assert.deepEqual(toExerciseSummary(wgerExercise), {
     id: 73,

@@ -20,7 +20,8 @@ export function errorHandler(err, req, res, next) {
     );
   } else if (err instanceof mongoose.Error.CastError) {
     status = 400;
-    message = `Invalid ${err.path}`;
+    // e.g. GET /programmes/abc: say "Invalid id", not MongoDB's "_id".
+    message = err.path === "_id" ? "Invalid id" : `Invalid ${err.path}`;
   } else if (err.code === 11000) {
     status = 409;
     message = `${Object.keys(err.keyValue || {}).join(", ") || "Value"} already exists`;
