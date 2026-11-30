@@ -37,10 +37,10 @@ export async function getRecipe(req, res) {
 
 // PUT /api/v1/recipes/:id
 export async function updateRecipe(req, res) {
+  const recipe = await findOwnRecipe(req);
   const { errors, value } = validateRecipe(req.body);
   failIfInvalid(errors);
 
-  const recipe = await findOwnRecipe(req);
   Object.assign(recipe, value);
   await recipe.save();
 
@@ -55,12 +55,11 @@ export async function deleteRecipe(req, res) {
 }
 
 // POST /api/v1/recipes/:id/log
-// Logs a portion of this recipe into the user's food diary as an independent snapshot.
 export async function logRecipePortion(req, res) {
-  const { errors, value } = validateRecipeLog(req.body);
+  const recipe = await findOwnRecipe(req);
+  const { errors, value } = validateRecipeLog(req.body, recipe.splitMode);
   failIfInvalid(errors);
 
-  const recipe = await findOwnRecipe(req);
   const snapshot = calculateDiaryPortion(recipe, value.amount);
 
   const entry = await DiaryEntry.create({

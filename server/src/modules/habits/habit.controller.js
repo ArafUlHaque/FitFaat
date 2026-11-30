@@ -3,11 +3,13 @@ import { Habit } from "./habit.model.js";
 import {
   buildHabitHistory,
   getDueReminders,
+  isValidISODate,
   todayLocalISO,
   toHabitSummary,
 } from "./habit.rules.js";
 import {
   validateHabit,
+  validateHabitPatch,
   validateHabitProgress,
   validateHistoryQuery,
 } from "./habit.validation.js";
@@ -16,21 +18,19 @@ function failIfInvalid(errors) {
   if (Object.keys(errors).length) throw new ApiError(400, "Validation failed", errors);
 }
 
-// Every query includes user: req.userId, so one user can never read,
-// change, or delete another user's habit.
 async function findOwnHabit(req) {
   const habit = await Habit.findOne({ _id: req.params.id, user: req.userId });
   if (!habit) throw new ApiError(404, "Habit not found");
   return habit;
 }
 
-// GET /api/v1/habits?date=YYYY-MM-DD
+// GET /api/v1/habits?date=YYYY-MM-DD&time=HH:MM
 export async function listHabits(req, res) {
   const { errors, value } = validateHistoryQuery(req.query);
   failIfInvalid(errors);
 
   const habits = await Habit.find({ user: req.userId }).sort({ createdAt: 1 });
-  const summaries = habits.map((h) => toHabitSummary(h, value.date));
+  const summaries = habits.map((h) => toHabitSummary(h, value.date, value.time));
   const completedCount = summaries.filter((s) => s.today.status === "complete").length;
 
   res.json({
@@ -40,7 +40,7 @@ export async function listHabits(req, res) {
       completedCount,
       totalCount: summaries.length,
       habits: summaries,
-      reminders: getDueReminders(habits, value.date),
+      reminders: getDueReminders(habits, value.date, value.time),
     },
   });
 }
@@ -50,7 +50,6 @@ export async function listReminders(req, res) {
   const { errors, value } = validateHistoryQuery(req.query);
   failIfInvalid(errors);
 
-  const currentTime = typeof req.query.time === "string" ? req.query.time.trim() : null;
   const habits = await Habit.find({ user: req.userId, reminderEnabled: true }).sort({
     createdAt: 1,
   });
@@ -59,7 +58,7 @@ export async function listReminders(req, res) {
     success: true,
     data: {
       date: value.date,
-      reminders: getDueReminders(habits, value.date, currentTime),
+      reminders: getDueReminders(habits, value.date, value.time),
     },
   });
 }
@@ -79,7 +78,7 @@ export async function createHabit(req, res) {
   });
 }
 
-// GET /api/v1/habits/:id?date=YYYY-MM-DD&days=28
+// GET /api/v1/habits/:id?date=YYYY-MM-DD&days=28&time=HH:MM
 export async function getHabit(req, res) {
   const { errors, value } = validateHistoryQuery(req.query);
   failIfInvalid(errors);
@@ -88,7 +87,7 @@ export async function getHabit(req, res) {
   res.json({
     success: true,
     data: {
-      habit: toHabitSummary(habit, value.date),
+      habit: toHabitSummary(habit, value.date, value.time),
       history: buildHabitHistory(habit, value.date, value.days),
     },
   });
@@ -96,10 +95,10 @@ export async function getHabit(req, res) {
 
 // PATCH /api/v1/habits/:id
 export async function updateHabit(req, res) {
-  const { errors, value } = validateHabit(req.body);
+  const habit = await findOwnHabit(req);
+  const { errors, value } = validateHabitPatch(req.body, habit);
   failIfInvalid(errors);
 
-  const habit = await findOwnHabit(req);
   Object.assign(habit, value);
   await habit.save();
 
@@ -120,8 +119,6 @@ export async function deleteHabit(req, res) {
 }
 
 // POST /api/v1/habits/:id/progress
-// body: { date?: "YYYY-MM-DD", value?: Number, delta?: Number }
-// Supports either setting an exact total (`value: 1`) or adding an increment (`delta: 250`).
 export async function recordHabitProgress(req, res) {
   const { errors, value } = validateHabitProgress(req.body);
   failIfInvalid(errors);
@@ -149,16 +146,19 @@ export async function recordHabitProgress(req, res) {
   });
 }
 
-// POST /api/v1/habits/:id/dismiss-reminder   body: { date?: "YYYY-MM-DD" }
+// POST /api/v1/habits/:id/dismiss-reminder
 export async function dismissReminder(req, res) {
-  const date = typeof req.body?.date === "string" ? req.body.date.trim() : todayLocalISO();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    throw new ApiError(400, "Validation failed", { date: "date must be in YYYY-MM-DD format" });
+  const date = req.body?.date === undefined ? todayLocalISO() : req.body.date;
+  if (!isValidISODate(date)) {
+    throw new ApiError(400, "Validation failed", {
+      date: "date must be a valid calendar date in YYYY-MM-DD format",
+    });
   }
 
+  const trimmedDate = date.trim();
   const habit = await findOwnHabit(req);
-  habit.dismissedReminderDate = date;
+  habit.dismissedReminderDate = trimmedDate;
   await habit.save();
 
-  res.json({ success: true, data: { habit: toHabitSummary(habit, date) } });
+  res.json({ success: true, data: { habit: toHabitSummary(habit, trimmedDate) } });
 }

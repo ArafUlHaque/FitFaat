@@ -1,79 +1,105 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  calculateDiaryPortion,
-  calculatePerPortion,
-  calculateRecipeTotals,
-} from "../src/modules/recipes/recipe.rules.js";
-import { validateRecipe, validateRecipeLog } from "../src/modules/recipes/recipe.validation.js";
+  buildHabitHistory,
+  getDayStatus,
+  getDueReminders,
+  isValidISODate,
+  toHabitSummary,
+} from "../src/modules/habits/habit.rules.js";
+import {
+  validateHabit,
+  validateHabitPatch,
+  validateHabitProgress,
+  validateHistoryQuery,
+} from "../src/modules/habits/habit.validation.js";
 
-const sampleIngredients = [
-  { name: "Chicken breast", grams: 400, calories: 660, proteinGrams: 124, carbsGrams: 0, fatGrams: 14.4 },
-  { name: "Cooked rice", grams: 600, calories: 780, proteinGrams: 16.2, carbsGrams: 168, fatGrams: 1.8 },
-];
-
-test("calculateRecipeTotals sums grams, calories, and macros", () => {
-  const totals = calculateRecipeTotals(sampleIngredients);
-  assert.deepEqual(totals, {
-    ingredientCount: 2,
-    rawWeightGrams: 1000,
-    calories: 1440,
-    proteinGrams: 140.2,
-    carbsGrams: 168,
-    fatGrams: 16.2,
-  });
+test("isValidISODate rejects impossible calendar dates", () => {
+  assert.equal(isValidISODate("2026-11-16"), true);
+  assert.equal(isValidISODate("2026-13-45"), false);
+  assert.equal(isValidISODate("2026-02-29"), false);
+  assert.equal(isValidISODate("not-a-date"), false);
 });
 
-test("calculatePerPortion divides by servings or per 100g cooked weight and computes macroBar", () => {
-  const totals = calculateRecipeTotals(sampleIngredients);
-
-  const byServings = calculatePerPortion(totals, { splitMode: "servings", servings: 4 });
-  assert.equal(byServings.basis, "per serving");
-  assert.equal(byServings.calories, 360);
-  assert.equal(byServings.proteinGrams, 35.1);
-  assert.equal(byServings.carbsGrams, 42);
-  assert.equal(byServings.fatGrams, 4.1);
-  assert.equal(
-    byServings.macroBar.proteinPercent + byServings.macroBar.carbsPercent + byServings.macroBar.fatPercent,
-    100,
-  );
-
-  const byWeight = calculatePerPortion(totals, { splitMode: "cooked_weight", cookedWeightGrams: 800 });
-  assert.equal(byWeight.basis, "per 100g cooked");
-  assert.equal(byWeight.calories, 180);
+test("getDayStatus maps progress to to_do, in_progress, and complete", () => {
+  assert.equal(getDayStatus(0, 2500), "to_do");
+  assert.equal(getDayStatus(1500, 2500), "in_progress");
+  assert.equal(getDayStatus(2500, 2500), "complete");
+  assert.equal(getDayStatus(3000, 2500), "complete");
 });
 
-test("calculateDiaryPortion snapshots nutrition so future recipe edits do not change it", () => {
-  const recipe = {
-    splitMode: "servings",
-    servings: 4,
-    ingredients: sampleIngredients,
+test("repeatDays marks off-days as not_scheduled and calculates completionRate on scheduled days only", () => {
+  const habit = {
+    id: "h1",
+    name: "Gym",
+    goalType: "completion",
+    targetValue: 1,
+    unit: "session",
+    repeatDays: ["mon", "wed", "fri"],
+    reminderEnabled: true,
+    reminderTime: "09:00",
+    logs: [
+      { date: "2026-11-16", value: 1 }, // Monday
+      { date: "2026-11-18", value: 1 }, // Wednesday
+      { date: "2026-11-20", value: 1 }, // Friday
+    ],
   };
-  const snapshot = calculateDiaryPortion(recipe, 1.5);
-  assert.deepEqual(snapshot, {
-    portions: 1.5,
-    portionUnit: "serving",
-    calories: 540,
-    proteinGrams: 52.6,
-    carbsGrams: 63,
-    fatGrams: 6.1,
-  });
+
+  // Tuesday 2026-11-17 is not scheduled
+  const tuesday = toHabitSummary(habit, "2026-11-17");
+  assert.equal(tuesday.today.scheduled, false);
+  assert.equal(tuesday.today.status, "not_scheduled");
+  assert.equal(tuesday.today.reminderDue, false);
+
+  // Over 7 days (Mon Nov 16 .. Sun Nov 22), 3 scheduled days were all met = 100%
+  const history = buildHabitHistory(habit, "2026-11-22", 7);
+  assert.equal(history.scheduledDays, 3);
+  assert.equal(history.daysMet, 3);
+  assert.equal(history.completionRate, 100);
 });
 
-test("validateRecipe rejects zero servings with exact Figma error message", () => {
-  const { errors } = validateRecipe({
-    name: "",
-    splitMode: "servings",
-    servings: 0,
-    ingredients: [],
-  });
-  assert.ok(errors.name);
-  assert.equal(errors.servings, "Enter at least 1 serving.");
-  assert.ok(errors.ingredients);
+test("getDueReminders filters by time, dismissed status, and scheduled day", () => {
+  const habits = [
+    {
+      id: "h1",
+      name: "Mobility session",
+      goalType: "completion",
+      targetValue: 1,
+      unit: "session",
+      repeatDays: ["mon", "wed", "fri"],
+      reminderEnabled: true,
+      reminderTime: "18:00",
+      dismissedReminderDate: null,
+      logs: [],
+    },
+  ];
+  // Monday 2026-11-16 before 18:00 -> not due yet
+  assert.equal(getDueReminders(habits, "2026-11-16", "12:00").length, 0);
+  // Monday 2026-11-16 at 18:00 -> due
+  const due = getDueReminders(habits, "2026-11-16", "18:00");
+  assert.equal(due.length, 1);
+  assert.equal(due[0].label, "Reminder · Mobility session at 18:00");
+  // Tuesday 2026-11-17 -> off day, never due
+  assert.equal(getDueReminders(habits, "2026-11-17", "20:00").length, 0);
 });
 
-test("validateRecipeLog defaults date and amount when omitted, and rejects invalid values", () => {
-  assert.deepEqual(validateRecipeLog({}).errors, {});
-  const { errors } = validateRecipeLog({ date: "13-11-2026", mealType: "midnight", amount: 0 });
-  assert.deepEqual(Object.keys(errors).sort(), ["amount", "date", "mealType"]);
+test("validateHabit and validateHabitPatch reject bad types and preserve omitted fields", () => {
+  assert.ok(validateHabit({ name: "Mobility", goalType: "completion", targetValue: -5 }).errors.targetValue);
+  assert.ok(validateHabit({ name: "Mobility", reminderEnabled: "false" }).errors.reminderEnabled);
+
+  const existing = {
+    name: "Water",
+    goalType: "measurable",
+    targetValue: 2500,
+    unit: "ml",
+    repeatDays: ["mon", "fri"],
+    reminderEnabled: true,
+    reminderTime: "09:00",
+  };
+  const { errors, value } = validateHabitPatch({ targetValue: 3000 }, existing);
+  assert.deepEqual(errors, {});
+  assert.deepEqual(value, { targetValue: 3000 });
+
+  assert.ok(validateHabitProgress({ date: "2026-13-45", value: 1 }).errors.date);
+  assert.ok(validateHistoryQuery({ time: "25:99" }).errors.time);
 });

@@ -10,7 +10,10 @@ function round1(num) {
   return Math.round((num + Number.EPSILON) * 10) / 10;
 }
 
-// Supports both direct ingredient macros OR per-100g catalogue values scaled by `grams`.
+function round2(num) {
+  return Math.round((num + Number.EPSILON) * 100) / 100;
+}
+
 export function resolveIngredientNutrition(item) {
   const grams = Number(item.grams) || 0;
   const scale = grams / 100;
@@ -26,7 +29,7 @@ export function resolveIngredientNutrition(item) {
 
   return {
     name: item.name,
-    grams: round1(grams),
+    grams: round2(grams),
     calories: Math.round(calories),
     proteinGrams: round1(proteinGrams),
     carbsGrams: round1(carbsGrams),
@@ -57,7 +60,6 @@ export function calculateRecipeTotals(ingredients = []) {
   };
 }
 
-// Calculates estimated nutrition per portion + macro bar percentages for the Figma card.
 export function calculatePerPortion(totals, { splitMode, servings, cookedWeightGrams }) {
   const divisor = splitMode === "cooked_weight" ? cookedWeightGrams / 100 : servings;
 
@@ -72,7 +74,12 @@ export function calculatePerPortion(totals, { splitMode, servings, cookedWeightG
       ? {
           proteinPercent: Math.round((proteinGrams / macroSum) * 100),
           carbsPercent: Math.round((carbsGrams / macroSum) * 100),
-          fatPercent: Math.max(0, 100 - Math.round((proteinGrams / macroSum) * 100) - Math.round((carbsGrams / macroSum) * 100)),
+          fatPercent: Math.max(
+            0,
+            100 -
+              Math.round((proteinGrams / macroSum) * 100) -
+              Math.round((carbsGrams / macroSum) * 100),
+          ),
         }
       : { proteinPercent: 0, carbsPercent: 0, fatPercent: 0 };
 
@@ -102,7 +109,7 @@ export function calculateDiaryPortion(recipe, amount = 1) {
       : amount / recipe.servings;
 
   return {
-    portions: round1(amount),
+    portions: round2(amount),
     portionUnit: recipe.splitMode === "cooked_weight" ? "g" : "serving",
     calories: Math.round(totals.calories * factor),
     proteinGrams: round1(totals.proteinGrams * factor),

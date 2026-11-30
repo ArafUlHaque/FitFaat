@@ -1,14 +1,14 @@
 import { MEAL_TYPES } from "../diary/diary.model.js";
-import { todayLocalISO } from "../habits/habit.rules.js";
+import { isValidISODate, todayLocalISO } from "../habits/habit.rules.js";
 import { resolveIngredientNutrition, SPLIT_MODES } from "./recipe.rules.js";
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const isText = (s, min, max) =>
   typeof s === "string" && s.trim().length >= min && s.trim().length <= max;
-const isPositiveNumber = (n, max = 100000) =>
-  typeof n === "number" && Number.isFinite(n) && n > 0 && n <= max;
-const isNonNegativeNumber = (n, max = 100000) =>
-  typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= max;
+const isNumberInRange = (n, min, max, inclusiveMin = true) =>
+  typeof n === "number" &&
+  Number.isFinite(n) &&
+  (inclusiveMin ? n >= min : n > min) &&
+  n <= max;
 
 function validateIngredient(item, path, errors) {
   if (!item || typeof item !== "object") {
@@ -19,23 +19,28 @@ function validateIngredient(item, path, errors) {
   if (!isText(item.name, 1, 80)) {
     errors[`${path}.name`] = "Ingredient name is required (up to 80 characters)";
   }
-  if (!isPositiveNumber(item.grams, 50000)) {
-    errors[`${path}.grams`] = "grams must be a number greater than 0";
+  if (!isNumberInRange(item.grams, 0.01, 50000)) {
+    errors[`${path}.grams`] = "grams must be a number of at least 0.01";
   }
 
-  // Allow either explicit calories/macros OR per-100g catalogue values
   const hasCalories = item.calories !== undefined || item.caloriesPer100g !== undefined;
   if (!hasCalories) {
     errors[`${path}.calories`] = "Provide calories (or caloriesPer100g)";
-  } else if (item.calories !== undefined && !isNonNegativeNumber(item.calories, 50000)) {
-    errors[`${path}.calories`] = "calories must be 0 or more";
-  } else if (item.caloriesPer100g !== undefined && !isNonNegativeNumber(item.caloriesPer100g, 1000)) {
+  } else if (item.calories !== undefined && !isNumberInRange(item.calories, 0, 50000)) {
+    errors[`${path}.calories`] = "calories must be between 0 and 50000";
+  } else if (item.caloriesPer100g !== undefined && !isNumberInRange(item.caloriesPer100g, 0, 1000)) {
     errors[`${path}.caloriesPer100g`] = "caloriesPer100g must be between 0 and 1000";
   }
 
   for (const field of ["proteinGrams", "carbsGrams", "fatGrams"]) {
-    if (item[field] !== undefined && !isNonNegativeNumber(item[field], 5000)) {
-      errors[`${path}.${field}`] = `${field} must be 0 or more`;
+    if (item[field] !== undefined && !isNumberInRange(item[field], 0, 5000)) {
+      errors[`${path}.${field}`] = `${field} must be between 0 and 5000`;
+    }
+  }
+
+  for (const field of ["proteinPer100g", "carbsPer100g", "fatPer100g"]) {
+    if (item[field] !== undefined && !isNumberInRange(item[field], 0, 100)) {
+      errors[`${path}.${field}`] = `${field} must be between 0 and 100`;
     }
   }
 
@@ -72,15 +77,14 @@ export function validateRecipe(body = {}) {
   let cookedWeightGrams = null;
 
   if (splitMode === "servings") {
-    if (!isPositiveNumber(body.servings, 1000) || body.servings < 1) {
-      // Exact error string from Figma screen "Recipes — Desktop / Servings error"
-      errors.servings = "Enter at least 1 serving.";
+    if (!isNumberInRange(body.servings, 0, 1000, false)) {
+      errors.servings = "Servings must be greater than zero";
     } else {
       servings = body.servings;
     }
   } else if (splitMode === "cooked_weight") {
-    if (!isPositiveNumber(body.cookedWeightGrams, 100000)) {
-      errors.cookedWeightGrams = "Cooked weight (g) must be a number greater than zero";
+    if (!isNumberInRange(body.cookedWeightGrams, 0, 100000, false)) {
+      errors.cookedWeightGrams = "Cooked weight (g) must be greater than zero";
     } else {
       cookedWeightGrams = body.cookedWeightGrams;
     }
@@ -113,13 +117,13 @@ export function validateRecipe(body = {}) {
   };
 }
 
-// Defaults `date` to today and `amount` to 1 so clicking "Log a serving" works out of the box.
-export function validateRecipeLog(body = {}) {
+// Defaults `amount` to 1 only for "servings" mode; requires explicit grams for "cooked_weight".
+export function validateRecipeLog(body = {}, splitMode = "servings") {
   const errors = {};
 
   const date = body.date === undefined ? todayLocalISO() : body.date;
-  if (typeof date !== "string" || !DATE_PATTERN.test(date.trim())) {
-    errors.date = "date is required in YYYY-MM-DD format";
+  if (!isValidISODate(date)) {
+    errors.date = "date must be a valid calendar date in YYYY-MM-DD format";
   }
 
   const mealType = body.mealType ?? "lunch";
@@ -127,9 +131,15 @@ export function validateRecipeLog(body = {}) {
     errors.mealType = `mealType must be one of: ${MEAL_TYPES.join(", ")}`;
   }
 
-  const amount = body.amount ?? 1;
-  if (!isPositiveNumber(amount, 10000)) {
-    errors.amount = "amount (servings or grams) must be a number greater than zero";
+  let amount = body.amount;
+  if (amount === undefined) {
+    if (splitMode === "cooked_weight") {
+      errors.amount = "amount (in grams) is required for cooked_weight recipes";
+    } else {
+      amount = 1;
+    }
+  } else if (!isNumberInRange(amount, 0.01, 10000)) {
+    errors.amount = "amount must be at least 0.01";
   }
 
   return {
