@@ -223,6 +223,26 @@ test("POST /api/measurements rejects missing or invalid weight", async () => {
   assert.ok(res.body.error.details.weight);
 });
 
+test("POST /api/measurements with no body returns 400 Bad Request", async () => {
+  const res = await request(app)
+    .post("/api/measurements")
+    .set("Authorization", `Bearer ${validToken}`);
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.success, false);
+  assert.ok(res.body.error.details.weight);
+});
+
+test("POST /api/goals with no body returns 400 Bad Request", async () => {
+  const res = await request(app)
+    .post("/api/goals")
+    .set("Authorization", `Bearer ${validToken}`);
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.success, false);
+  assert.ok(res.body.error.details.targetWeight);
+});
+
 test("GET /api/measurements returns user records sorted ascending by date", async () => {
   let capturedQuery;
   MeasurementLog.find = (query) => {
@@ -355,7 +375,40 @@ test("POST /api/goals automatically falls back to latest logged weight if startW
   assert.equal(res.body.data.goal.targetWeight, 74.0);
 });
 
-test("POST /api/goals updates active goal if already present", async () => {
+test("POST /api/goals updates active goal and preserves startWeight when no reset flag is passed", async () => {
+  const existingGoal = new FitnessGoal({
+    _id: new mongoose.Types.ObjectId(),
+    userId: new mongoose.Types.ObjectId(testUserId),
+    targetWeight: 75.0,
+    startWeight: 82.5,
+    targetDate: new Date("2026-11-30"),
+    status: "active",
+  });
+  existingGoal.save = async function () {
+    return this;
+  };
+
+  MeasurementLog.findOne = () => ({
+    sort: () => ({ weight: 79.0 }),
+  });
+  FitnessGoal.findOne = async () => existingGoal;
+
+  const res = await request(app)
+    .post("/api/goals")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({
+      targetWeight: 73.5,
+      goalType: "maintenance",
+    });
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.goal.targetWeight, 73.5);
+  assert.equal(res.body.data.goal.goalType, "maintenance");
+  assert.equal(res.body.data.goal.startWeight, 82.5);
+  assert.equal(res.body.data.goal.targetDate, "2026-11-30");
+});
+
+test("POST /api/goals updates startWeight on active goal only when explicit reset flag is passed", async () => {
   const existingGoal = new FitnessGoal({
     _id: new mongoose.Types.ObjectId(),
     userId: new mongoose.Types.ObjectId(testUserId),
@@ -375,12 +428,45 @@ test("POST /api/goals updates active goal if already present", async () => {
     .send({
       targetWeight: 73.5,
       startWeight: 82.0,
+      resetStartWeight: true,
       targetDate: "2026-12-31",
     });
 
   assert.equal(res.status, 200);
   assert.equal(res.body.data.goal.targetWeight, 73.5);
   assert.equal(res.body.data.goal.startWeight, 82.0);
+  assert.equal(res.body.data.goal.targetDate, "2026-12-31");
+});
+
+test("POST /api/goals clears deadline when deadline: null is passed on update", async () => {
+  const existingGoal = new FitnessGoal({
+    _id: new mongoose.Types.ObjectId(),
+    userId: new mongoose.Types.ObjectId(testUserId),
+    targetWeight: 75.0,
+    startWeight: 82.5,
+    targetDate: new Date("2026-12-31"),
+    status: "active",
+  });
+  existingGoal.save = async function () {
+    return this;
+  };
+
+  FitnessGoal.findOne = async () => existingGoal;
+
+  const res = await request(app)
+    .post("/api/goals")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({
+      targetWeight: 74.0,
+      deadline: null,
+    });
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.goal.targetWeight, 74.0);
+  assert.equal(res.body.data.goal.startWeight, 82.5);
+  assert.equal(existingGoal.targetDate, null);
+  assert.equal(res.body.data.goal.targetDate, null);
+  assert.equal(res.body.data.goal.deadlineDate, undefined);
 });
 
 test("GET /api/goals returns active goal for user", async () => {
@@ -487,4 +573,213 @@ test("GET /api/measurements/progress returns chart datasets and dynamic summary 
   assert.equal(summary.waistDelta, -5.0);
   assert.equal(summary.chestDelta, -2.5);
   assert.ok(typeof summary.weeklyPace === "number");
+});
+
+// 4. Directional Progress & Strict Input Validation Tests
+test("GET /api/measurements/progress returns 0% when moving in wrong direction on weight loss goal", async () => {
+  MeasurementLog.find = () => ({
+    sort: () => [
+      new MeasurementLog({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        date: new Date("2026-10-01"),
+        weight: 80,
+      }),
+      new MeasurementLog({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        date: new Date("2026-10-15"),
+        weight: 90,
+      }),
+    ],
+  });
+
+  FitnessGoal.findOne = () => ({
+    sort: () =>
+      new FitnessGoal({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        startWeight: 80,
+        targetWeight: 70,
+        status: "active",
+      }),
+  });
+
+  const res = await request(app)
+    .get("/api/measurements/progress")
+    .set("Authorization", `Bearer ${validToken}`);
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.progressPercentage, 0);
+  assert.equal(res.body.data.remainingToGoal, 20);
+});
+
+test("GET /api/measurements/progress clamps to 100% and 0 remaining when overshooting weight loss goal", async () => {
+  MeasurementLog.find = () => ({
+    sort: () => [
+      new MeasurementLog({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        date: new Date("2026-10-01"),
+        weight: 80,
+      }),
+      new MeasurementLog({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        date: new Date("2026-10-15"),
+        weight: 65,
+      }),
+    ],
+  });
+
+  FitnessGoal.findOne = () => ({
+    sort: () =>
+      new FitnessGoal({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        startWeight: 80,
+        targetWeight: 70,
+        status: "active",
+      }),
+  });
+
+  const res = await request(app)
+    .get("/api/measurements/progress")
+    .set("Authorization", `Bearer ${validToken}`);
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.progressPercentage, 100);
+  assert.equal(res.body.data.remainingToGoal, 0);
+});
+
+test("GET /api/measurements/progress handles wrong-direction and overshooting on weight gain goal", async () => {
+  FitnessGoal.findOne = () => ({
+    sort: () =>
+      new FitnessGoal({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        startWeight: 60,
+        targetWeight: 70,
+        status: "active",
+      }),
+  });
+
+  // Wrong direction: 60 -> 55 on a 60 -> 70 gain goal
+  MeasurementLog.find = () => ({
+    sort: () => [
+      new MeasurementLog({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        date: new Date("2026-10-01"),
+        weight: 60,
+      }),
+      new MeasurementLog({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        date: new Date("2026-10-15"),
+        weight: 55,
+      }),
+    ],
+  });
+
+  let res = await request(app)
+    .get("/api/measurements/progress")
+    .set("Authorization", `Bearer ${validToken}`);
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.progressPercentage, 0);
+  assert.equal(res.body.data.remainingToGoal, 15);
+
+  // Overshooting: 60 -> 74 on a 60 -> 70 gain goal
+  MeasurementLog.find = () => ({
+    sort: () => [
+      new MeasurementLog({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        date: new Date("2026-10-01"),
+        weight: 60,
+      }),
+      new MeasurementLog({
+        _id: new mongoose.Types.ObjectId(),
+        userId: new mongoose.Types.ObjectId(testUserId),
+        date: new Date("2026-10-15"),
+        weight: 74,
+      }),
+    ],
+  });
+
+  res = await request(app)
+    .get("/api/measurements/progress")
+    .set("Authorization", `Bearer ${validToken}`);
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.progressPercentage, 100);
+  assert.equal(res.body.data.remainingToGoal, 0);
+});
+
+for (const [label, payload] of [
+  ["negative weight (-40)", { weight: -40 }],
+  ["negative waist (-40)", { weight: 80, waist: -40 }],
+  ['non-numeric weight ("abc")', { weight: "abc" }],
+  ['non-numeric waist ("abc")', { weight: 80, waist: "abc" }],
+  ['non-numeric thighs ("abc")', { weight: 80, thighs: "abc" }],
+  ["overflowing weight (1e999)", '{"weight":1e999}'],
+  ["overflowing bodyFat (1e999)", '{"weight":80,"bodyFat":1e999}'],
+  ["out-of-range arms (501)", { weight: 80, arms: 501 }],
+  ['impossible calendar date ("2026-02-31")', { weight: 80, date: "2026-02-31" }],
+  ["null date (date: null)", { weight: 80, date: null }],
+]) {
+  test(`POST /api/measurements rejects ${label} with 400 Bad Request`, async () => {
+    const req = request(app)
+      .post("/api/measurements")
+      .set("Authorization", `Bearer ${validToken}`);
+
+    if (typeof payload === "string") {
+      req.set("Content-Type", "application/json").send(payload);
+    } else {
+      req.send(payload);
+    }
+
+    const res = await req;
+    assert.equal(res.status, 400);
+    assert.equal(res.body.success, false);
+  });
+}
+
+test("PUT /api/measurements/:id rejects date: null, impossible date, and invalid numeric fields", async () => {
+  const docId = new mongoose.Types.ObjectId().toString();
+  const mockDoc = new MeasurementLog({
+    _id: new mongoose.Types.ObjectId(docId),
+    userId: new mongoose.Types.ObjectId(testUserId),
+    date: new Date("2026-10-01"),
+    weight: 80.0,
+    waist: 85.0,
+  });
+  mockDoc.save = async function () {
+    return this;
+  };
+  MeasurementLog.findById = async (id) => (id === docId ? mockDoc : null);
+
+  for (const payload of [
+    { date: null },
+    { date: "2026-02-31" },
+    { weight: -40 },
+    { chest: "abc" },
+    '{"hips":1e999}',
+    { thighs: -40 },
+  ]) {
+    const req = request(app)
+      .put(`/api/measurements/${docId}`)
+      .set("Authorization", `Bearer ${validToken}`);
+
+    if (typeof payload === "string") {
+      req.set("Content-Type", "application/json").send(payload);
+    } else {
+      req.send(payload);
+    }
+
+    const res = await req;
+    assert.equal(res.status, 400);
+    assert.equal(res.body.success, false);
+  }
 });

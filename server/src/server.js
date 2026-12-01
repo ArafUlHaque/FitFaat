@@ -1,6 +1,7 @@
 import { env } from "./config/env.js";
 import { connectDB } from "./config/db.js";
 import app from "./app.js";
+import { seedDefaultPackages } from "./modules/packages/package.controller.js";
 
 try {
   await connectDB();
@@ -9,6 +10,8 @@ try {
   console.error("Check MONGODB_URI in server/.env and Network Access in Atlas.");
   process.exit(1);
 }
+
+await seedDefaultPackages();
 
 const port = Number(process.env.PORT) || env.port || 5000;
 

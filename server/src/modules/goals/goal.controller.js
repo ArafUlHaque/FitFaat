@@ -9,9 +9,34 @@ function parseOptionalNumber(val) {
   return isNaN(num) ? null : num;
 }
 
+// Resolve startWeight from request body or fall back to user's latest logged weight
+async function resolveStartWeight(body, userId) {
+  const rawStartWeight = body.startWeight !== undefined ? body.startWeight : body.startWeightKg;
+
+  if (rawStartWeight === undefined || rawStartWeight === null || rawStartWeight === "") {
+    // Automatically use their latest logged weight
+    const latestLog = await MeasurementLog.findOne({ userId }).sort({ date: -1, createdAt: -1 });
+    if (latestLog && typeof latestLog.weight === "number") {
+      return latestLog.weight;
+    }
+    throw new ApiError(400, "Validation failed", {
+      startWeight: "startWeight is required when no previous measurement log exists",
+    });
+  }
+
+  if (isNaN(Number(rawStartWeight)) || Number(rawStartWeight) <= 0) {
+    throw new ApiError(400, "Validation failed", {
+      startWeight: "Starting weight must be a positive number",
+    });
+  }
+
+  return Number(rawStartWeight);
+}
+
 // POST /api/goals
 export async function setOrUpdateGoal(req, res) {
-  const rawTargetWeight = req.body.targetWeight !== undefined ? req.body.targetWeight : req.body.targetWeightKg;
+  const body = req.body || {};
+  const rawTargetWeight = body.targetWeight !== undefined ? body.targetWeight : body.targetWeightKg;
   if (
     rawTargetWeight === undefined ||
     rawTargetWeight === null ||
@@ -26,29 +51,18 @@ export async function setOrUpdateGoal(req, res) {
 
   const targetWeight = Number(rawTargetWeight);
 
-  let rawStartWeight = req.body.startWeight !== undefined ? req.body.startWeight : req.body.startWeightKg;
-  let startWeight;
+  const hasDeadlineField =
+    Object.prototype.hasOwnProperty.call(body, "targetDate") ||
+    Object.prototype.hasOwnProperty.call(body, "deadlineDate") ||
+    Object.prototype.hasOwnProperty.call(body, "deadline");
 
-  if (rawStartWeight === undefined || rawStartWeight === null || rawStartWeight === "") {
-    // Automatically use their latest logged weight
-    const latestLog = await MeasurementLog.findOne({ userId: req.user._id }).sort({ date: -1, createdAt: -1 });
-    if (latestLog && typeof latestLog.weight === "number") {
-      startWeight = latestLog.weight;
-    } else {
-      throw new ApiError(400, "Validation failed", {
-        startWeight: "startWeight is required when no previous measurement log exists",
-      });
-    }
-  } else {
-    if (isNaN(Number(rawStartWeight)) || Number(rawStartWeight) <= 0) {
-      throw new ApiError(400, "Validation failed", {
-        startWeight: "Starting weight must be a positive number",
-      });
-    }
-    startWeight = Number(rawStartWeight);
-  }
+  const rawTargetDate =
+    body.targetDate !== undefined
+      ? body.targetDate
+      : body.deadlineDate !== undefined
+        ? body.deadlineDate
+        : body.deadline;
 
-  const rawTargetDate = req.body.targetDate !== undefined ? req.body.targetDate : req.body.deadlineDate;
   let targetDate = null;
   if (rawTargetDate) {
     const parsedDate = new Date(rawTargetDate);
@@ -61,8 +75,8 @@ export async function setOrUpdateGoal(req, res) {
   }
 
   let startDate = new Date();
-  if (req.body.startDate) {
-    const parsedStart = new Date(req.body.startDate);
+  if (body.startDate) {
+    const parsedStart = new Date(body.startDate);
     if (isNaN(parsedStart.getTime())) {
       throw new ApiError(400, "Validation failed", {
         startDate: "Invalid startDate format",
@@ -71,21 +85,23 @@ export async function setOrUpdateGoal(req, res) {
     startDate = parsedStart;
   }
 
-  const targetBodyFat = parseOptionalNumber(req.body.targetBodyFat);
-  const goalType = req.body.goalType ? String(req.body.goalType).trim() : "weight_loss";
-  const status = req.body.status || "active";
+  const targetBodyFat = parseOptionalNumber(body.targetBodyFat);
+  const goalType = body.goalType ? String(body.goalType).trim() : "weight_loss";
+  const status = body.status || "active";
 
   // Check if user already has an active goal
   let goal = await FitnessGoal.findOne({ userId: req.user._id, status: "active" });
 
   if (goal) {
     goal.targetWeight = targetWeight;
-    goal.startWeight = startWeight;
-    if (targetDate) goal.targetDate = targetDate;
-    if (req.body.startDate) goal.startDate = startDate;
+    if (body.resetStartWeight || body.reset) {
+      goal.startWeight = await resolveStartWeight(body, req.user._id);
+    }
+    if (hasDeadlineField) goal.targetDate = targetDate;
+    if (body.startDate) goal.startDate = startDate;
     if (targetBodyFat !== null) goal.targetBodyFat = targetBodyFat;
-    if (req.body.goalType) goal.goalType = goalType;
-    if (req.body.status) goal.status = status;
+    if (body.goalType) goal.goalType = goalType;
+    if (body.status) goal.status = status;
     await goal.save();
 
     return res.json({
@@ -93,6 +109,8 @@ export async function setOrUpdateGoal(req, res) {
       data: { goal },
     });
   }
+
+  const startWeight = await resolveStartWeight(body, req.user._id);
 
   goal = await FitnessGoal.create({
     userId: req.user._id,

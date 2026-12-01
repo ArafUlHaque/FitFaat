@@ -3,45 +3,99 @@ import { ApiError } from "../../utils/ApiError.js";
 import { MeasurementLog } from "./measurement.model.js";
 import { FitnessGoal } from "../goals/goal.model.js";
 
-// Helper to safely get numeric or null
-function parseOptionalNumber(val) {
-  if (val === undefined || val === null || val === "") return null;
-  const num = Number(val);
-  return isNaN(num) ? null : num;
+// Validate required/optional measurement numeric fields (positive finite numbers <= 500)
+function validateMeasurementNumber(val, fieldName) {
+  if (typeof val !== "number" || !Number.isFinite(val) || val <= 0 || val > 500) {
+    throw new ApiError(400, "Validation failed", {
+      [fieldName]: `${fieldName} must be a finite number between 0 and 500`,
+    });
+  }
+  return val;
+}
+
+// Strictly parse YYYY-MM-DD (or ISO-8601) dates without rolling over invalid calendar dates
+function parseStrictDate(rawDate) {
+  if (typeof rawDate !== "string" || rawDate.trim() === "") {
+    throw new ApiError(400, "Validation failed", {
+      date: "Date must be a valid YYYY-MM-DD string",
+    });
+  }
+
+  const trimmed = rawDate.trim();
+  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (ymdMatch) {
+    const year = Number(ymdMatch[1]);
+    const month = Number(ymdMatch[2]);
+    const day = Number(ymdMatch[3]);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.getUTCFullYear() !== year ||
+      parsed.getUTCMonth() + 1 !== month ||
+      parsed.getUTCDate() !== day
+    ) {
+      throw new ApiError(400, "Validation failed", {
+        date: "Invalid calendar date",
+      });
+    }
+    return parsed;
+  }
+
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})T/.exec(trimmed);
+  if (!isoMatch) {
+    throw new ApiError(400, "Validation failed", {
+      date: "Invalid date format",
+    });
+  }
+
+  const year = Number(isoMatch[1]);
+  const month = Number(isoMatch[2]);
+  const day = Number(isoMatch[3]);
+  const parsed = new Date(trimmed);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() + 1 !== month ||
+    parsed.getUTCDate() !== day
+  ) {
+    throw new ApiError(400, "Validation failed", {
+      date: "Invalid calendar date",
+    });
+  }
+  return parsed;
 }
 
 // POST /api/measurements
 export async function createMeasurement(req, res) {
-  const rawWeight = req.body.weight !== undefined ? req.body.weight : req.body.weightKg;
-  if (rawWeight === undefined || rawWeight === null || rawWeight === "" || isNaN(Number(rawWeight)) || Number(rawWeight) <= 0) {
+  const body = req.body || {};
+  const rawWeight = body.weight !== undefined ? body.weight : body.weightKg;
+  if (rawWeight === undefined || typeof rawWeight !== "number" || !Number.isFinite(rawWeight) || rawWeight <= 0 || rawWeight > 500) {
     throw new ApiError(400, "Validation failed", {
-      weight: "Body weight is required and must be a positive number",
+      weight: "Body weight is required and must be a finite number between 0 and 500",
     });
   }
 
-  let date = new Date();
-  if (req.body.date) {
-    const parsedDate = new Date(req.body.date);
-    if (isNaN(parsedDate.getTime())) {
-      throw new ApiError(400, "Validation failed", {
-        date: "Invalid date format",
-      });
-    }
-    date = parsedDate;
-  }
+  const date = body.date !== undefined ? parseStrictDate(body.date) : new Date();
 
-  const waist = parseOptionalNumber(req.body.waist !== undefined ? req.body.waist : req.body.waistCm);
-  const chest = parseOptionalNumber(req.body.chest !== undefined ? req.body.chest : req.body.chestCm);
-  const hips = parseOptionalNumber(req.body.hips !== undefined ? req.body.hips : req.body.hipsCm);
-  const bodyFat = parseOptionalNumber(req.body.bodyFat);
-  const arms = parseOptionalNumber(req.body.arms);
-  const bmi = parseOptionalNumber(req.body.bmi);
-  const notes = req.body.notes ? String(req.body.notes).trim() : "";
+  const rawWaist = body.waist !== undefined ? body.waist : body.waistCm;
+  const rawChest = body.chest !== undefined ? body.chest : body.chestCm;
+  const rawHips = body.hips !== undefined ? body.hips : body.hipsCm;
+
+  const waist = rawWaist !== undefined ? validateMeasurementNumber(rawWaist, "waist") : null;
+  const chest = rawChest !== undefined ? validateMeasurementNumber(rawChest, "chest") : null;
+  const hips = rawHips !== undefined ? validateMeasurementNumber(rawHips, "hips") : null;
+  const bodyFat = body.bodyFat !== undefined ? validateMeasurementNumber(body.bodyFat, "bodyFat") : null;
+  const arms = body.arms !== undefined ? validateMeasurementNumber(body.arms, "arms") : null;
+  if (body.thighs !== undefined) {
+    validateMeasurementNumber(body.thighs, "thighs");
+  }
+  const bmi = body.bmi !== undefined ? validateMeasurementNumber(body.bmi, "bmi") : null;
+  const notes = body.notes ? String(body.notes).trim() : "";
 
   const measurement = await MeasurementLog.create({
     userId: req.user._id,
     date,
-    weight: Number(rawWeight),
+    weight: rawWeight,
     waist,
     chest,
     hips,
@@ -131,52 +185,46 @@ export async function updateMeasurement(req, res) {
     throw new ApiError(403, "You do not have permission to modify this measurement");
   }
 
-  const rawWeight = req.body.weight !== undefined ? req.body.weight : req.body.weightKg;
+  const body = req.body || {};
+
+  const rawWeight = body.weight !== undefined ? body.weight : body.weightKg;
   if (rawWeight !== undefined) {
-    if (isNaN(Number(rawWeight)) || Number(rawWeight) <= 0) {
-      throw new ApiError(400, "Validation failed", {
-        weight: "Body weight must be a positive number",
-      });
-    }
-    measurement.weight = Number(rawWeight);
+    measurement.weight = validateMeasurementNumber(rawWeight, "weight");
   }
 
-  if (req.body.date !== undefined) {
-    const d = new Date(req.body.date);
-    if (isNaN(d.getTime())) {
-      throw new ApiError(400, "Validation failed", {
-        date: "Invalid date format",
-      });
-    }
-    measurement.date = d;
+  if (body.date !== undefined) {
+    measurement.date = parseStrictDate(body.date);
   }
 
-  const waist = req.body.waist !== undefined ? req.body.waist : req.body.waistCm;
-  if (waist !== undefined) {
-    measurement.waist = parseOptionalNumber(waist);
+  const rawWaist = body.waist !== undefined ? body.waist : body.waistCm;
+  if (rawWaist !== undefined) {
+    measurement.waist = validateMeasurementNumber(rawWaist, "waist");
   }
 
-  const chest = req.body.chest !== undefined ? req.body.chest : req.body.chestCm;
-  if (chest !== undefined) {
-    measurement.chest = parseOptionalNumber(chest);
+  const rawChest = body.chest !== undefined ? body.chest : body.chestCm;
+  if (rawChest !== undefined) {
+    measurement.chest = validateMeasurementNumber(rawChest, "chest");
   }
 
-  const hips = req.body.hips !== undefined ? req.body.hips : req.body.hipsCm;
-  if (hips !== undefined) {
-    measurement.hips = parseOptionalNumber(hips);
+  const rawHips = body.hips !== undefined ? body.hips : body.hipsCm;
+  if (rawHips !== undefined) {
+    measurement.hips = validateMeasurementNumber(rawHips, "hips");
   }
 
-  if (req.body.bodyFat !== undefined) {
-    measurement.bodyFat = parseOptionalNumber(req.body.bodyFat);
+  if (body.bodyFat !== undefined) {
+    measurement.bodyFat = validateMeasurementNumber(body.bodyFat, "bodyFat");
   }
-  if (req.body.arms !== undefined) {
-    measurement.arms = parseOptionalNumber(req.body.arms);
+  if (body.arms !== undefined) {
+    measurement.arms = validateMeasurementNumber(body.arms, "arms");
   }
-  if (req.body.bmi !== undefined) {
-    measurement.bmi = parseOptionalNumber(req.body.bmi);
+  if (body.thighs !== undefined) {
+    measurement.thighs = validateMeasurementNumber(body.thighs, "thighs");
   }
-  if (req.body.notes !== undefined) {
-    measurement.notes = req.body.notes ? String(req.body.notes).trim() : "";
+  if (body.bmi !== undefined) {
+    measurement.bmi = validateMeasurementNumber(body.bmi, "bmi");
+  }
+  if (body.notes !== undefined) {
+    measurement.notes = body.notes ? String(body.notes).trim() : "";
   }
 
   await measurement.save();
@@ -275,11 +323,20 @@ export async function getProgress(req, res) {
     totalChange = Math.round((currentWeight - startWeight) * 10) / 10;
 
     if (targetWeight !== null) {
-      remainingToGoal = Math.round(Math.abs(currentWeight - targetWeight) * 10) / 10;
-      const totalDistance = Math.abs(startWeight - targetWeight);
-      if (totalDistance > 0) {
-        const achieved = Math.abs(startWeight - currentWeight);
+      if (targetWeight < startWeight) {
+        // Weight loss goal: progress only counts when weight moves below startWeight
+        remainingToGoal = Math.round(Math.max(0, currentWeight - targetWeight) * 10) / 10;
+        const totalDistance = startWeight - targetWeight;
+        const achieved = startWeight - currentWeight;
         progressPercentage = Math.min(100, Math.max(0, Math.round((achieved / totalDistance) * 1000) / 10));
+      } else if (targetWeight > startWeight) {
+        // Weight gain goal: progress only counts when weight moves above startWeight
+        remainingToGoal = Math.round(Math.max(0, targetWeight - currentWeight) * 10) / 10;
+        const totalDistance = targetWeight - startWeight;
+        const achieved = currentWeight - startWeight;
+        progressPercentage = Math.min(100, Math.max(0, Math.round((achieved / totalDistance) * 1000) / 10));
+      } else {
+        remainingToGoal = Math.round(Math.abs(currentWeight - targetWeight) * 10) / 10;
       }
     }
   } else if (activeGoal && typeof activeGoal.startWeight === "number") {
