@@ -51,6 +51,9 @@ const DAYS = [
   ["sun", "S", "Sunday"],
 ];
 
+// Shown in the account menus at the top of this page. Signing out does nothing here.
+const SAMPLE_USER = { name: "Sample User", email: "sample.user@example.com" };
+
 const TILE_COLOURS = ["lime", "orange", "purple", "blue", "yellow", "pink"];
 
 function Section({ title, children }) {
@@ -100,11 +103,11 @@ export default function KitPage() {
 
   return (
     <div className="flex min-h-dvh flex-col gap-12 pb-24">
-      <TopBar userName="Sample User" />
+      <TopBar user={SAMPLE_USER} />
       <FeatureHeader
         group="Training"
         page="Exercise library"
-        userName="Sample User"
+        user={SAMPLE_USER}
         pages={[
           { label: "Library", to: "/kit", colour: "lime" },
           { label: "Workouts", to: "/workouts", colour: "orange" },

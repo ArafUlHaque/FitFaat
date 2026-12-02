@@ -1,5 +1,5 @@
 import { IconArrowLeft, IconChevronRight } from "@tabler/icons-react";
-import Avatar from "./Avatar.jsx";
+import AccountMenu from "./AccountMenu.jsx";
 import Button from "./Button.jsx";
 import NavPill from "./NavPill.jsx";
 import PageContainer from "./PageContainer.jsx";
@@ -15,12 +15,14 @@ import PageContainer from "./PageContainer.jsx";
  *       { label: "Library", to: "/exercises", colour: "lime" },
  *       { label: "Programmes", to: "/programmes", colour: "purple" },
  *     ]}
- *     userName={user.name}
+ *     user={user}
+ *     onSignOut={signOut}
  *   />
  *
+ * Pages normally get `pages` from app/navigation.js (groupNavPills).
  * On narrow screens the pills move to their own row and scroll sideways.
  */
-export default function FeatureHeader({ group, page, pages = [], userName, onAvatarClick }) {
+export default function FeatureHeader({ group, page, pages = [], user, onSignOut }) {
   return (
     <header className="border-b-2 border-ink bg-canvas">
       <PageContainer className="flex flex-wrap items-center gap-x-5 gap-y-3 pt-4 pb-[18px]">
@@ -52,7 +54,7 @@ export default function FeatureHeader({ group, page, pages = [], userName, onAva
             ))}
           </nav>
         )}
-        <Avatar name={userName} onClick={onAvatarClick} />
+        <AccountMenu user={user} onSignOut={onSignOut} />
       </PageContainer>
     </header>
   );

@@ -10,7 +10,7 @@ export function initialsOf(name = "") {
 }
 
 // Avatar (Figma 55:197): the profile button, showing initials. No photos.
-// Other props (onClick, and `ref` for the account menu in PR 2) pass through to the <button>.
+// Other props (onClick, aria-*, and `ref`, used by AccountMenu) pass through to the <button>.
 export default function Avatar({ name, className, ...props }) {
   return (
     <button

@@ -9,8 +9,9 @@ and meal plans, and review their progress.
 ## Project Status
 
 The Express server is set up with a shared MongoDB Atlas connection,
-sign-up and sign-in, and a health check. The React client is set up
-with the shared design tokens and components; its pages are not built yet.
+sign-up and sign-in, and a health check. The React client has the
+shared design tokens and components, the landing page, login, sign-up,
+and the home hub. Feature pages that aren't built yet show a placeholder.
 
 Features listed below are planned, not completed.
 
@@ -183,6 +184,9 @@ so no extra client settings are needed.
 
 - `http://localhost:5173/kit` shows every shared component with sample
   content (development only). Check new components there against Figma.
+- Run the client tests with `npm run test:client`. They use Node's
+  built-in test runner, so they cover plain JavaScript (calculations and
+  form checks), not components. Put them in `client/test/`.
 - Build for production with `npm run build:client`. When the client
   and server are hosted separately, set `VITE_API_URL` to the server's
   address (see `client/.env.example`).
@@ -205,6 +209,26 @@ so no extra client settings are needed.
   message. `useApiData` in `client/src/hooks/` handles loading and error
   states for a page.
 - Feature pages go in `client/src/features/<feature>/`.
+- Every signed-in feature page is listed in `client/src/app/navigation.js`
+  (path, group, colour, icon). The hub tiles, the feature header's
+  breadcrumb and pills, and the routes all read that list. Until your page
+  is built, its route shows `FeaturePlaceholderPage`; when it's ready, give
+  the route your page component in `client/src/app/App.jsx`.
+- Read who is signed in with `useAuth()` from
+  `client/src/features/auth/useAuth.js`: `{ user, status, signOut }`.
+  Routes inside `<RequireAuth>` in `App.jsx` are only for signed-in users.
+- Add your feature's summary to the home hub in
+  `client/src/features/hub/hubService.js` once your API is in `main`.
+  Use real records only; leave the tile without a summary otherwise.
+
+Client routes:
+
+| Path | Page | Who can open it |
+| --- | --- | --- |
+| `/` | Landing page when signed out, home hub when signed in | Everyone |
+| `/login`, `/signup` | Login and sign-up (one step) | Signed-out visitors |
+| `/exercises`, `/workouts`, `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
+| `/kit` | Component gallery | Development only |
 
 ## Team Workflow
 
