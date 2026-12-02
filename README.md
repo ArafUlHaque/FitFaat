@@ -9,8 +9,8 @@ and meal plans, and review their progress.
 ## Project Status
 
 The Express server is set up with a shared MongoDB Atlas connection,
-sign-up and sign-in, and a health check. The React client is not
-set up yet.
+sign-up and sign-in, and a health check. The React client is set up
+with the shared design tokens and components; its pages are not built yet.
 
 Features listed below are planned, not completed.
 
@@ -167,6 +167,44 @@ Sending only a count, `"daysPerWeek": 3`, keeps each template's own weekdays.
 
 Never commit real credentials, local environment files, or uploaded
 user images.
+
+### Frontend
+
+The client is React + Vite with Tailwind CSS v4. Start the server first,
+then, in a second terminal:
+
+```bash
+npm run dev:client
+```
+
+Open http://localhost:5173. In development the client calls `/api/...`
+and Vite forwards it to the server on the `PORT` in your `server/.env`,
+so no extra client settings are needed.
+
+- `http://localhost:5173/kit` shows every shared component with sample
+  content (development only). Check new components there against Figma.
+- Build for production with `npm run build:client`. When the client
+  and server are hosted separately, set `VITE_API_URL` to the server's
+  address (see `client/.env.example`).
+
+### Frontend conventions
+
+- Design tokens live in `client/src/styles/tokens.css`, named after the
+  Figma variables (`brand/lime` → `--brand-lime`). Tailwind classes use
+  short names: `bg-lime`, `text-body`, `border-ink`, `bg-purple-pale`.
+- Text styles are classes named after the Figma styles: `text-h1`,
+  `text-title`, `text-body-s`, `text-label`, `text-caption` and so on.
+- The chunky border is `chunky` (2px, 4px bottom) or `chunky-sm`
+  (3px bottom), plus a colour such as `border-ink`. Add `pressable` for
+  the press effect.
+- Shared components are in `client/src/components/`. Reuse them; if one is
+  missing, add it there and to the `/kit` page.
+- Icons come from `@tabler/icons-react`, using the names in Figma.
+- Call the API only through `apiRequest` in `client/src/services/api.js`.
+  It adds the sign-in token and throws an `ApiError` with the server's
+  message. `useApiData` in `client/src/hooks/` handles loading and error
+  states for a page.
+- Feature pages go in `client/src/features/<feature>/`.
 
 ## Team Workflow
 

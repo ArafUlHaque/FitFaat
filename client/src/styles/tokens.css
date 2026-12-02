@@ -1,0 +1,49 @@
+/*
+ * FitFaat design tokens. Names match the Figma variables (DESIGN.md → Colour),
+ * with "/" written as "-": Figma `brand/lime` is `--brand-lime` here.
+ * Change a value here and in Figma together.
+ */
+:root {
+  /* Base */
+  --playful-cream: #fbfdf6;
+  --surface-canvas: #ffffff;
+  --playful-track: #eaf0e0;
+  --ink-900: #0e0f0c;
+  --text-primary: #0e0f0c;
+  --text-body: #4a4d45;
+  --text-muted: #7c8076; /* 3.9:1 on cream: captions only, never text the user must read */
+  --text-on-dark: #ffffff;
+  --playful-field-border: #cbd5be;
+  --brand-lime: #a3e957;
+  --brand-lime-pale: #e8f9d6;
+
+  /* Feature colours: main, ink (text and icons), pale (fills) */
+  --playful-green-ink: #3f7a0e; /* lime ink */
+  --playful-orange: #ff8a3d;
+  --playful-orange-ink: #c2520f;
+  --playful-orange-pale: #fff1e6;
+  --playful-purple: #8b6cf0;
+  --playful-purple-ink: #5b3fc8;
+  --playful-purple-pale: #f1ecff;
+  --playful-blue: #3aa0d8;
+  --playful-blue-ink: #1a6a9e;
+  --playful-blue-pale: #e3f3fc;
+  --playful-yellow: #ffc93c;
+  --playful-yellow-ink: #8a6400;
+  --playful-yellow-pale: #fff6d6;
+  --playful-pink: #f06292;
+  --playful-pink-ink: #b02a55;
+  --playful-pink-pale: #ffe9ef;
+  --playful-teal: #5dd3b6; /* premium only */
+  --playful-teal-ink: #0f6e56;
+  --playful-teal-pale: #e1f7f0;
+
+  /* Data and status */
+  --data-protein: #38bdf8;
+  --data-carbs: #ffb547;
+  --data-fat: #f47cab;
+  --status-success: #2ead4b;
+  --status-warning: #ffc21a;
+  --status-error: #d93036;
+  --status-error-bg: #fdecec;
+}

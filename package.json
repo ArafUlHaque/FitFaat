@@ -9,6 +9,8 @@
   ],
   "scripts": {
     "dev:server": "npm run dev -w server",
+    "dev:client": "npm run dev -w client",
+    "build:client": "npm run build -w client",
     "test:server": "npm test -w server",
     "seed:templates": "npm run seed:templates -w server"
   }
