@@ -11,7 +11,8 @@ and meal plans, and review their progress.
 The Express server is set up with a shared MongoDB Atlas connection,
 sign-up and sign-in, and a health check. The React client has the
 shared design tokens and components, the landing page, login, sign-up,
-and the home hub. Feature pages that aren't built yet show a placeholder.
+the home hub and the exercise library. Feature pages that aren't built
+yet show a placeholder.
 
 Features listed below are planned, not completed.
 
@@ -212,8 +213,8 @@ so no extra client settings are needed.
 - Every signed-in feature page is listed in `client/src/app/navigation.js`
   (path, group, colour, icon). The hub tiles, the feature header's
   breadcrumb and pills, and the routes all read that list. Until your page
-  is built, its route shows `FeaturePlaceholderPage`; when it's ready, give
-  the route your page component in `client/src/app/App.jsx`.
+  is built, its route shows `FeaturePlaceholderPage`; when it's ready, add
+  your page to `BUILT_PAGES` in `client/src/app/App.jsx`.
 - Read who is signed in with `useAuth()` from
   `client/src/features/auth/useAuth.js`: `{ user, status, signOut }`.
   Routes inside `<RequireAuth>` in `App.jsx` are only for signed-in users.
@@ -227,7 +228,9 @@ Client routes:
 | --- | --- | --- |
 | `/` | Landing page when signed out, home hub when signed in | Everyone |
 | `/login`, `/signup` | Login and sign-up (one step) | Signed-out visitors |
-| `/exercises`, `/workouts`, `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
+| `/exercises` | Exercise library: search and filters, or `?tab=favourites` | Signed-in users |
+| `/exercises/:id` | Exercise detail (wger id) | Signed-in users |
+| `/workouts`, `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
 | `/kit` | Component gallery | Development only |
 
 ## Team Workflow
