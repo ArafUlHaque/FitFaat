@@ -12,6 +12,7 @@ import LandingPage from "@/features/landing/LandingPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
 import { ALL_FEATURE_PAGES, PREMIUM_PAGE } from "./navigation.js";
 import NotFoundPage from "./NotFoundPage.jsx";
+import FoodDiaryPage from "@/features/food-diary/FoodDiaryPage.jsx";
 
 // The component gallery is loaded only in development, so it never ships to users.
 const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : null;
@@ -39,8 +40,12 @@ export default function App() {
           {/* Signed-in pages. Members: swap FeaturePlaceholderPage for your page when it's ready. */}
           <Route element={<RequireAuth />}>
             {ALL_FEATURE_PAGES.map((page) => (
-              <Route key={page.key} path={page.path} element={<FeaturePlaceholderPage page={page} />} />
-            ))}
+              <Route
+                key={page.key}
+                path={page.path}
+                element={page.key === "foodDiary" ? <FoodDiaryPage /> : <FeaturePlaceholderPage page={page} />}
+              />
+            ))} 
             <Route path={PREMIUM_PAGE.path} element={<FeaturePlaceholderPage page={PREMIUM_PAGE} />} />
           </Route>
 

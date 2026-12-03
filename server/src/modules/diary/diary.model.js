@@ -23,6 +23,9 @@ const diaryEntrySchema = new mongoose.Schema(
     proteinGrams: { type: Number, required: true, min: 0 },
     carbsGrams: { type: Number, required: true, min: 0 },
     fatGrams: { type: Number, required: true, min: 0 },
+    hasPhoto: { type: Boolean, default: false },
+    photoPath: { type: String, default: null, select: false },
+    photoMimeType: { type: String, default: null, select: false },
   },
   { timestamps: true, toJSON: cleanJSON },
 );
@@ -30,3 +33,29 @@ const diaryEntrySchema = new mongoose.Schema(
 diaryEntrySchema.index({ user: 1, date: -1 });
 
 export const DiaryEntry = mongoose.model("DiaryEntry", diaryEntrySchema);
+
+// Collection: "mealphotoestimates". Holds unconfirmed AI estimates and tracks daily quota usage (4.2).
+const mealPhotoEstimateSchema = new mongoose.Schema(
+  {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
+    status: { type: String, enum: ["pending", "confirmed"], default: "pending" },
+    storagePath: { type: String, required: true, select: false },
+    mimeType: { type: String, required: true },
+    suggestion: {
+      name: { type: String, required: true, trim: true, maxlength: 100 },
+      portions: { type: Number, required: true, min: 0.01 },
+      portionUnit: { type: String, enum: ["serving", "g"], default: "serving" },
+      calories: { type: Number, required: true, min: 0 },
+      proteinGrams: { type: Number, required: true, min: 0 },
+      carbsGrams: { type: Number, required: true, min: 0 },
+      fatGrams: { type: Number, required: true, min: 0 },
+      notes: { type: String, default: "", maxlength: 300 },
+    },
+  },
+  { timestamps: true, toJSON: cleanJSON },
+);
+
+mealPhotoEstimateSchema.index({ user: 1, date: 1 });
+
+export const MealPhotoEstimate = mongoose.model("MealPhotoEstimate", mealPhotoEstimateSchema);
