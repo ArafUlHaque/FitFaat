@@ -9,8 +9,9 @@ and meal plans, and review their progress.
 ## Project Status
 
 The Express server is set up with a shared MongoDB Atlas connection,
-sign-up and sign-in, and a health check. The React client is not
-set up yet.
+sign-up and sign-in, and a health check. The React client has the
+shared design tokens and components, the landing page, login, sign-up,
+and the home hub. Feature pages that aren't built yet show a placeholder.
 
 Features listed below are planned, not completed.
 
@@ -154,12 +155,16 @@ top of `server/src/modules/programmes/programme.rules.js`.
 | Method | Endpoint | Body | Auth |
 | --- | --- | --- | --- |
 | GET | `/api/v1/programmes/templates` | None | None |
-| POST | `/api/v1/programmes/generate` | `goal`, `experience`, `equipment`, `daysPerWeek`, `sessionMinutes` | None |
+| POST | `/api/v1/programmes/generate` | `goal`, `experience`, `equipment`, `trainingDays` or `daysPerWeek`, `sessionMinutes` | None |
 | POST | `/api/v1/programmes` | `templateKey`, `name?`, `answers`, `schedule` | Bearer token |
 | GET | `/api/v1/programmes` | None | Bearer token |
 | GET | `/api/v1/programmes/:id` | None | Bearer token |
 | PATCH | `/api/v1/programmes/:id` | `name` | Bearer token |
 | DELETE | `/api/v1/programmes/:id` | None | Bearer token |
+
+Training days can be sent as the weekdays the user can train,
+`"trainingDays": ["mon", "wed", "sat"]`, so sessions land on those days.
+Sending only a count, `"daysPerWeek": 3`, keeps each template's own weekdays.
 
 Never commit real credentials, local environment files, or uploaded
 user images.
@@ -187,6 +192,66 @@ Habit tracking (4.10). Supports completion-based and measurable daily goals, 28-
 | DELETE | `/api/v1/habits/:id` | None | Bearer token |
 | POST | `/api/v1/habits/:id/progress` | `date?`, `value?` or `delta?` | Bearer token |
 | POST | `/api/v1/habits/:id/dismiss-reminder` | `date?` | Bearer token |
+### Frontend
+
+The client is React + Vite with Tailwind CSS v4. Start the server first,
+then, in a second terminal:
+
+```bash
+npm run dev:client
+```
+
+Open http://localhost:5173. In development the client calls `/api/...`
+and Vite forwards it to the server on the `PORT` in your `server/.env`,
+so no extra client settings are needed.
+
+- `http://localhost:5173/kit` shows every shared component with sample
+  content (development only). Check new components there against Figma.
+- Run the client tests with `npm run test:client`. They use Node's
+  built-in test runner, so they cover plain JavaScript (calculations and
+  form checks), not components. Put them in `client/test/`.
+- Build for production with `npm run build:client`. When the client
+  and server are hosted separately, set `VITE_API_URL` to the server's
+  address (see `client/.env.example`).
+
+### Frontend conventions
+
+- Design tokens live in `client/src/styles/tokens.css`, named after the
+  Figma variables (`brand/lime` → `--brand-lime`). Tailwind classes use
+  short names: `bg-lime`, `text-body`, `border-ink`, `bg-purple-pale`.
+- Text styles are classes named after the Figma styles: `text-h1`,
+  `text-title`, `text-body-s`, `text-label`, `text-caption` and so on.
+- The chunky border is `chunky` (2px, 4px bottom) or `chunky-sm`
+  (3px bottom), plus a colour such as `border-ink`. Add `pressable` for
+  the press effect.
+- Shared components are in `client/src/components/`. Reuse them; if one is
+  missing, add it there and to the `/kit` page.
+- Icons come from `@tabler/icons-react`, using the names in Figma.
+- Call the API only through `apiRequest` in `client/src/services/api.js`.
+  It adds the sign-in token and throws an `ApiError` with the server's
+  message. `useApiData` in `client/src/hooks/` handles loading and error
+  states for a page.
+- Feature pages go in `client/src/features/<feature>/`.
+- Every signed-in feature page is listed in `client/src/app/navigation.js`
+  (path, group, colour, icon). The hub tiles, the feature header's
+  breadcrumb and pills, and the routes all read that list. Until your page
+  is built, its route shows `FeaturePlaceholderPage`; when it's ready, give
+  the route your page component in `client/src/app/App.jsx`.
+- Read who is signed in with `useAuth()` from
+  `client/src/features/auth/useAuth.js`: `{ user, status, signOut }`.
+  Routes inside `<RequireAuth>` in `App.jsx` are only for signed-in users.
+- Add your feature's summary to the home hub in
+  `client/src/features/hub/hubService.js` once your API is in `main`.
+  Use real records only; leave the tile without a summary otherwise.
+
+Client routes:
+
+| Path | Page | Who can open it |
+| --- | --- | --- |
+| `/` | Landing page when signed out, home hub when signed in | Everyone |
+| `/login`, `/signup` | Login and sign-up (one step) | Signed-out visitors |
+| `/exercises`, `/workouts`, `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
+| `/kit` | Component gallery | Development only |
 
 ## Team Workflow
 

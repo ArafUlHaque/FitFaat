@@ -1,4 +1,4 @@
-import { EQUIPMENT, GOALS, LEVELS } from "./programme.constants.js";
+import { EQUIPMENT, GOALS, LEVELS, WEEKDAYS } from "./programme.constants.js";
 
 /*
  * Programme generator rules (requirement 4.7)
@@ -22,6 +22,11 @@ import { EQUIPMENT, GOALS, LEVELS } from "./programme.constants.js";
  *
  * Session length estimate: 5 min warm-up + every set takes 45 s of work plus
  * its rest, rounded up to the next 5 minutes.
+ *
+ * Weekdays: if the user lists the weekdays they can train (trainingDays), the
+ * template's sessions are placed on those days in order, choosing the days that
+ * leave the most rest between sessions (see pickWeekdays). Otherwise the
+ * template's own weekdays are used.
  *
  * All functions here are pure (no database, no network) so they are easy to test.
  */
@@ -74,7 +79,10 @@ export function findFailures(template, answers) {
     failures.push({ rule: "experience" });
   }
   if (daysNeeded > answers.daysPerWeek) {
-    failures.push({ rule: "days", suggestion: `train ${daysNeeded} days a week` });
+    const suggestion = answers.trainingDays
+      ? `choose ${daysNeeded} training days`
+      : `train ${daysNeeded} days a week`;
+    failures.push({ rule: "days", suggestion });
   }
   if (minutesNeeded > answers.sessionMinutes) {
     failures.push({ rule: "time", suggestion: `allow ${minutesNeeded} minutes per session` });
@@ -114,14 +122,52 @@ function missingEquipment(template, equipment) {
   return [...missing];
 }
 
+// Every way to choose `count` items from `list`, keeping their order.
+// A week has 7 days, so there are never more than 35 ways.
+function combinations(list, count) {
+  if (count === 0) return [[]];
+  return list.flatMap((item, i) =>
+    combinations(list.slice(i + 1), count - 1).map((rest) => [item, ...rest]),
+  );
+}
+
+// The fewest days between two sessions in a row, including from the last
+// session of the week round to the first one of next week.
+//   ["mon", "wed", "fri"] -> 2  (Mon-Wed 2, Wed-Fri 2, Fri-Mon 3)
+function smallestGap(days) {
+  const positions = days.map((d) => WEEKDAYS.indexOf(d));
+  const gaps = positions.map((p, i) => (positions[(i + 1) % positions.length] - p + 7) % 7 || 7);
+  return Math.min(...gaps);
+}
+
+// Pick `count` of the user's training days (Monday first), choosing the ones
+// that leave the most rest between sessions. Ties go to the earliest days.
+//   pickWeekdays(["mon", "tue", "wed", "thu", "fri"], 3) -> ["mon", "wed", "fri"]
+//   pickWeekdays(["tue", "thu", "sat", "sun"], 3)       -> ["tue", "thu", "sat"]
+export function pickWeekdays(trainingDays, count) {
+  let best = null;
+  for (const option of combinations(trainingDays, count)) {
+    if (!best || smallestGap(option) > smallestGap(best)) best = option;
+  }
+  return best;
+}
+
+// "sat" -> "Sat"
+const dayLabel = (weekday) => weekday[0].toUpperCase() + weekday.slice(1);
+
 // Turn a template into a concrete weekly schedule for this user's equipment.
-export function buildSchedule(template, equipment) {
+// With trainingDays, the template's sessions move onto the user's own weekdays
+// (in order); without it, the template's own weekdays are kept.
+export function buildSchedule(template, equipment, trainingDays) {
   const canUse = canUseWith(new Set(equipment));
   let allFirstChoice = true;
   const usedEquipment = new Set();
+  const weekdays = trainingDays
+    ? pickWeekdays(trainingDays, template.days.length)
+    : template.days.map((d) => d.weekday);
 
-  const schedule = template.days.map((day) => ({
-    weekday: day.weekday,
+  const schedule = template.days.map((day, i) => ({
+    weekday: weekdays[i],
     title: day.title,
     exercises: day.slots.map((slot) => {
       const [chosen, ...others] = slot.options.filter(canUse);
@@ -153,11 +199,15 @@ export function scoreTemplate(template, answers, allFirstChoice) {
   return goal + days + time + equipment;
 }
 
-// The "Why this programme" sentences.
-export function explainMatch(template, answers, usedEquipment) {
+// The "Why this programme" sentences. `schedule` is the result of buildSchedule.
+export function explainMatch(template, answers, usedEquipment, schedule) {
   const goalLabel = GOALS[answers.goal];
   const daysNeeded = template.days.length;
   const minutes = estimateTemplateMinutes(template);
+  // With chosen weekdays, say which ones are used: " (Mon and Sat)".
+  const onDays = answers.trainingDays
+    ? ` (${joinWithAnd(schedule.map((d) => dayLabel(d.weekday)))})`
+    : "";
 
   return [
     template.goals[0] === answers.goal
@@ -165,8 +215,8 @@ export function explainMatch(template, answers, usedEquipment) {
       : `Also suits your goal to ${goalLabel}.`,
     `Suitable for your ${LEVELS[answers.experience]} experience level.`,
     daysNeeded === answers.daysPerWeek
-      ? `Uses all ${daysNeeded} of your training days.`
-      : `Uses ${daysNeeded} of your ${answers.daysPerWeek} available days, leaving time to rest.`,
+      ? `Uses all ${daysNeeded} of your training days${onDays}.`
+      : `Uses ${daysNeeded} of your ${answers.daysPerWeek} available days${onDays}, leaving time to rest.`,
     `Sessions take about ${minutes} minutes, within your ${answers.sessionMinutes} minutes.`,
     usedEquipment.length
       ? `Uses only equipment you have: ${listLabels(usedEquipment)}.`
@@ -225,7 +275,11 @@ export function generateProgrammes(templates, answers) {
   const matches = evaluated
     .filter((e) => e.failures.length === 0)
     .map(({ template }) => {
-      const { schedule, allFirstChoice, usedEquipment } = buildSchedule(template, answers.equipment);
+      const { schedule, allFirstChoice, usedEquipment } = buildSchedule(
+        template,
+        answers.equipment,
+        answers.trainingDays,
+      );
       return {
         templateKey: template.key,
         name: template.name,
@@ -233,7 +287,7 @@ export function generateProgrammes(templates, answers) {
         score: scoreTemplate(template, answers, allFirstChoice),
         daysPerWeek: template.days.length,
         estimatedMinutes: estimateTemplateMinutes(template),
-        reasons: explainMatch(template, answers, usedEquipment),
+        reasons: explainMatch(template, answers, usedEquipment, schedule),
         schedule,
       };
     })

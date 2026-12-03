@@ -29,5 +29,11 @@ export async function wgerGet(path, params = {}) {
 
   if (response.status === 404) throw new ApiError(404, "Exercise not found");
   if (!response.ok) throw new ApiError(503, UNAVAILABLE);
-  return response.json();
+
+  try {
+    return await response.json();
+  } catch {
+    // A 200 that isn't JSON, e.g. an HTML maintenance page.
+    throw new ApiError(503, UNAVAILABLE);
+  }
 }

@@ -9,18 +9,40 @@ export function pickTranslation(translations = []) {
   return translations.find((t) => t.language === ENGLISH) || translations[0] || null;
 }
 
+const NAMED_ENTITIES = {
+  nbsp: " ",
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  ndash: "–",
+  mdash: "—",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  deg: "°",
+  hellip: "…",
+};
+
+// A numeric entity becomes its character; an invalid number is left as it is.
+const fromCode = (entity, code) => (code <= 0x10ffff ? String.fromCodePoint(code) : entity);
+
+// "&rsquo;", "&#8217;" and "&#x2019;" all become "’".
+// "&amp;" is decoded last, so "&amp;lt;" correctly becomes "&lt;", not "<".
+function decodeEntities(text) {
+  return text
+    .replace(/&#(\d+);/g, (entity, code) => fromCode(entity, Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (entity, code) => fromCode(entity, parseInt(code, 16)))
+    .replace(/&([a-z]+);/gi, (entity, name) => NAMED_ENTITIES[name.toLowerCase()] ?? entity)
+    .replace(/&amp;/g, "&");
+}
+
 // wger descriptions are HTML ("<p>Step one</p><p>Step two</p>").
 // Turn them into a list of plain-text paragraphs.
 export function htmlToParagraphs(html = "") {
-  return html
-    .replace(/<\/(p|li|h\d)>|<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
+  const text = html.replace(/<\/(p|li|h\d)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "");
+  return decodeEntities(text)
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
