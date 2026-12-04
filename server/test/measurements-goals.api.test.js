@@ -783,3 +783,70 @@ test("PUT /api/measurements/:id rejects date: null, impossible date, and invalid
     assert.equal(res.body.success, false);
   }
 });
+
+// 4. Future dates are rejected (they would become the "latest" weight and skew goals and charts)
+function isoDateOffset(days) {
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+test("POST /api/measurements rejects a future date and saves nothing", async () => {
+  let created = false;
+  MeasurementLog.create = async () => {
+    created = true;
+    throw new Error("must not be called");
+  };
+
+  for (const date of [isoDateOffset(30), "2999-01-01"]) {
+    const res = await request(app)
+      .post("/api/measurements")
+      .set("Authorization", `Bearer ${validToken}`)
+      .send({ weight: 70, date });
+
+    assert.equal(res.status, 400);
+    assert.equal(res.body.success, false);
+    assert.equal(res.body.error.details.date, "Date cannot be in the future");
+  }
+  assert.equal(created, false);
+});
+
+test("POST /api/measurements accepts today and tomorrow (a timezone ahead of UTC)", async () => {
+  MeasurementLog.create = async (payload) => {
+    const doc = new MeasurementLog(payload);
+    doc._id = new mongoose.Types.ObjectId();
+    return doc;
+  };
+
+  for (const date of [isoDateOffset(0), isoDateOffset(1)]) {
+    const res = await request(app)
+      .post("/api/measurements")
+      .set("Authorization", `Bearer ${validToken}`)
+      .send({ weight: 70, date });
+
+    assert.equal(res.status, 201, `${date} should be accepted`);
+  }
+});
+
+test("PUT /api/measurements/:id rejects moving a record to a future date", async () => {
+  const docId = new mongoose.Types.ObjectId().toString();
+  const mockDoc = new MeasurementLog({
+    _id: new mongoose.Types.ObjectId(docId),
+    userId: new mongoose.Types.ObjectId(testUserId),
+    date: new Date("2026-10-01"),
+    weight: 80.0,
+  });
+  let saved = false;
+  mockDoc.save = async function () {
+    saved = true;
+    return this;
+  };
+  MeasurementLog.findById = async (id) => (id === docId ? mockDoc : null);
+
+  const res = await request(app)
+    .put(`/api/measurements/${docId}`)
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ date: isoDateOffset(30) });
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error.details.date, "Date cannot be in the future");
+  assert.equal(saved, false);
+});
