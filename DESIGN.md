@@ -274,6 +274,20 @@ These were agreed for the first client release. Update Figma to match.
   feature sets one yet.
 - **Hub on phones**: one column of Today cards and tiles (two columns of
   tiles on tablets). There is no mobile hub in Figma yet.
+- **Exercise library** (`/exercises`, `/exercises/:id`):
+  - A loading state shows grey placeholder cards. It isn't in Figma yet.
+  - More than 20 results get Previous and Next buttons with "Page 2 of
+    10" below the grid.
+  - Clear filters removes the muscle and equipment chips. The No results
+    button clears the search as well ("Clear search and filters").
+  - The Heart Toggle's label stays "Save {exercise} to favourites", and
+    `aria-pressed` says whether it is saved.
+  - On the detail page, the save button reads "Add to favourites" until
+    the exercise is saved. The "Example data" pill is left out because the
+    data is real, and the wger credit line is shown because the CC BY-SA
+    licence requires it.
+  - On phones the cards are one column, the filters stack and the
+    detail page puts the media above the text.
 
 ## Screen Rules
 

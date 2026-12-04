@@ -7,6 +7,8 @@ import PublicOnly from "@/features/auth/PublicOnly.jsx";
 import RequireAuth from "@/features/auth/RequireAuth.jsx";
 import SignupPage from "@/features/auth/SignupPage.jsx";
 import { useAuth } from "@/features/auth/useAuth.js";
+import ExerciseDetailPage from "@/features/exercises/ExerciseDetailPage.jsx";
+import ExerciseLibraryPage from "@/features/exercises/ExerciseLibraryPage.jsx";
 import HubPage from "@/features/hub/HubPage.jsx";
 import LandingPage from "@/features/landing/LandingPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
@@ -15,6 +17,12 @@ import NotFoundPage from "./NotFoundPage.jsx";
 
 // The component gallery is loaded only in development, so it never ships to users.
 const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : null;
+
+// Feature pages that are built, by their navigation.js key.
+// Members: add your page here; the rest show FeaturePlaceholderPage.
+const BUILT_PAGES = {
+  library: <ExerciseLibraryPage />,
+};
 
 // "/" is the landing page for visitors and the home hub once signed in (DESIGN.md → App Shell).
 function HomeRoute() {
@@ -36,11 +44,16 @@ export default function App() {
             <Route path="/signup" element={<SignupPage />} />
           </Route>
 
-          {/* Signed-in pages. Members: swap FeaturePlaceholderPage for your page when it's ready. */}
+          {/* Signed-in pages. Members: add your page to BUILT_PAGES when it's ready. */}
           <Route element={<RequireAuth />}>
             {ALL_FEATURE_PAGES.map((page) => (
-              <Route key={page.key} path={page.path} element={<FeaturePlaceholderPage page={page} />} />
+              <Route
+                key={page.key}
+                path={page.path}
+                element={BUILT_PAGES[page.key] ?? <FeaturePlaceholderPage page={page} />}
+              />
             ))}
+            <Route path="/exercises/:id" element={<ExerciseDetailPage />} />
             <Route path={PREMIUM_PAGE.path} element={<FeaturePlaceholderPage page={PREMIUM_PAGE} />} />
           </Route>
 
