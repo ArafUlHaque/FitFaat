@@ -14,6 +14,7 @@ import LandingPage from "@/features/landing/LandingPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
 import { ALL_FEATURE_PAGES, PREMIUM_PAGE } from "./navigation.js";
 import NotFoundPage from "./NotFoundPage.jsx";
+import FoodDiaryPage from "@/features/food-diary/FoodDiaryPage.jsx";
 
 // The component gallery is loaded only in development, so it never ships to users.
 const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : null;
@@ -21,6 +22,7 @@ const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : 
 // Feature pages that are built, by their navigation.js key.
 // Members: add your page here; the rest show FeaturePlaceholderPage.
 const BUILT_PAGES = {
+  foodDiary: <FoodDiaryPage />,
   library: <ExerciseLibraryPage />,
 };
 
