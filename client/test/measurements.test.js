@@ -46,6 +46,17 @@ describe("validateMeasurementForm", () => {
     assert.ok(result.errors.waist);
     assert.ok(result.errors.chest);
   });
+
+  it("rejects a future date but accepts today and past dates", () => {
+    const today = "2026-12-04";
+
+    const future = validateMeasurementForm({ date: "2026-12-05", weight: "78" }, today);
+    assert.equal(future.isValid, false);
+    assert.equal(future.errors.date, "Date can't be in the future.");
+
+    assert.equal(validateMeasurementForm({ date: today, weight: "78" }, today).isValid, true);
+    assert.equal(validateMeasurementForm({ date: "2026-11-01", weight: "78" }, today).isValid, true);
+  });
 });
 
 describe("validateGoalForm", () => {

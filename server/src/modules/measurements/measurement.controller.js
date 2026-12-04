@@ -65,6 +65,21 @@ function parseStrictDate(rawDate) {
   return parsed;
 }
 
+// A measurement can't be dated in the future: it would become the "latest" weight
+// and skew goal progress and charts. Allow one day ahead, because a user in a
+// timezone ahead of UTC (Bangladesh is UTC+6) can be on "tomorrow" while the
+// server's UTC date is still "today".
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+function rejectFutureDate(date) {
+  if (date.getTime() > Date.now() + ONE_DAY_MS) {
+    throw new ApiError(400, "Validation failed", {
+      date: "Date cannot be in the future",
+    });
+  }
+  return date;
+}
+
 // POST /api/measurements
 export async function createMeasurement(req, res) {
   const body = req.body || {};
@@ -75,7 +90,7 @@ export async function createMeasurement(req, res) {
     });
   }
 
-  const date = body.date !== undefined ? parseStrictDate(body.date) : new Date();
+  const date = body.date !== undefined ? rejectFutureDate(parseStrictDate(body.date)) : new Date();
 
   const rawWaist = body.waist !== undefined ? body.waist : body.waistCm;
   const rawChest = body.chest !== undefined ? body.chest : body.chestCm;
@@ -193,7 +208,7 @@ export async function updateMeasurement(req, res) {
   }
 
   if (body.date !== undefined) {
-    measurement.date = parseStrictDate(body.date);
+    measurement.date = rejectFutureDate(parseStrictDate(body.date));
   }
 
   const rawWaist = body.waist !== undefined ? body.waist : body.waistCm;

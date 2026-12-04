@@ -118,6 +118,7 @@ export default function MeasurementFormCard({
         <Input
           label="Date of measurement"
           type="date"
+          max={todayDateString()}
           value={values.date}
           onChange={(e) => handleChange("date", e.target.value)}
           error={errors.date}
