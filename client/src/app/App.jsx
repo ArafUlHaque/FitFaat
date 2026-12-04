@@ -9,6 +9,7 @@ import SignupPage from "@/features/auth/SignupPage.jsx";
 import { useAuth } from "@/features/auth/useAuth.js";
 import HubPage from "@/features/hub/HubPage.jsx";
 import LandingPage from "@/features/landing/LandingPage.jsx";
+import MeasurementsPage from "@/features/measurements/MeasurementsPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
 import { ALL_FEATURE_PAGES, PREMIUM_PAGE } from "./navigation.js";
 import NotFoundPage from "./NotFoundPage.jsx";
@@ -39,7 +40,17 @@ export default function App() {
           {/* Signed-in pages. Members: swap FeaturePlaceholderPage for your page when it's ready. */}
           <Route element={<RequireAuth />}>
             {ALL_FEATURE_PAGES.map((page) => (
-              <Route key={page.key} path={page.path} element={<FeaturePlaceholderPage page={page} />} />
+              <Route
+                key={page.key}
+                path={page.path}
+                element={
+                  page.key === "measurements" ? (
+                    <MeasurementsPage page={page} />
+                  ) : (
+                    <FeaturePlaceholderPage page={page} />
+                  )
+                }
+              />
             ))}
             <Route path={PREMIUM_PAGE.path} element={<FeaturePlaceholderPage page={PREMIUM_PAGE} />} />
           </Route>

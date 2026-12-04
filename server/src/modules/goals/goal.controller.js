@@ -93,6 +93,20 @@ export async function setOrUpdateGoal(req, res) {
   let goal = await FitnessGoal.findOne({ userId: req.user._id, status: "active" });
 
   if (goal) {
+    if (body.startDate || hasDeadlineField) {
+      const effectiveStartDate = body.startDate ? startDate : goal.startDate;
+      const effectiveTargetDate = hasDeadlineField ? targetDate : goal.targetDate;
+      if (effectiveStartDate && effectiveTargetDate) {
+        const startDay = new Date(effectiveStartDate).toISOString().split("T")[0];
+        const targetDay = new Date(effectiveTargetDate).toISOString().split("T")[0];
+        if (startDay > targetDay) {
+          throw new ApiError(400, "Validation failed", {
+            startDate: "Start date cannot be after target deadline",
+          });
+        }
+      }
+    }
+
     goal.targetWeight = targetWeight;
     if (body.resetStartWeight || body.reset) {
       goal.startWeight = await resolveStartWeight(body, req.user._id);
@@ -108,6 +122,16 @@ export async function setOrUpdateGoal(req, res) {
       success: true,
       data: { goal },
     });
+  }
+
+  if (startDate && targetDate) {
+    const startDay = startDate.toISOString().split("T")[0];
+    const targetDay = targetDate.toISOString().split("T")[0];
+    if (startDay > targetDay) {
+      throw new ApiError(400, "Validation failed", {
+        startDate: "Start date cannot be after target deadline",
+      });
+    }
   }
 
   const startWeight = await resolveStartWeight(body, req.user._id);
