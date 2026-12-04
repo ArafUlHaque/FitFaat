@@ -1,6 +1,7 @@
 import { env } from "./config/env.js";
 import { connectDB } from "./config/db.js";
 import app from "./app.js";
+import { seedDefaultPackages } from "./modules/packages/package.controller.js";
 
 try {
   await connectDB();
@@ -10,6 +11,10 @@ try {
   process.exit(1);
 }
 
-app.listen(env.port, () => {
-  console.log(`FitFaat API running on http://localhost:${env.port}/api/v1`);
+await seedDefaultPackages();
+
+const port = Number(process.env.PORT) || env.port || 5000;
+
+app.listen(port, () => {
+  console.log(`FitFaat API running on http://localhost:${port}/api/v1`);
 });

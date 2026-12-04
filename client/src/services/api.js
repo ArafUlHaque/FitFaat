@@ -7,6 +7,9 @@
 const API_BASE = `${import.meta.env.VITE_API_URL ?? ""}/api/v1`;
 const TOKEN_KEY = "fitfaat.token";
 
+// Fired on window when the server rejects the stored token. AuthProvider listens for it.
+export const SIGNED_OUT_EVENT = "fitfaat:signed-out";
+
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -67,6 +70,13 @@ export async function apiRequest(path, { method = "GET", body, signal } = {}) {
   // Treat it like a failed fetch. (Express's own 503s, such as "wger unavailable", are JSON.)
   if (payload === null && [502, 503, 504].includes(response.status)) {
     throw new ApiError(0, UNREACHABLE_MESSAGE);
+  }
+
+  // A token we sent was rejected (expired, or the account was deleted): forget it and tell
+  // AuthProvider, which signs the user out so the route guards send them to the login page.
+  if (response.status === 401 && token) {
+    clearToken();
+    window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
   }
 
   if (!response.ok || !payload?.success) {

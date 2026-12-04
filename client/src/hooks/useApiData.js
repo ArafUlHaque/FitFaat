@@ -34,5 +34,9 @@ export function useApiData(load, deps) {
   // Runs the request again, e.g. from a "Try again" button.
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
-  return { ...state, reload };
+  // Changes the loaded data without asking the server again, e.g. after saving or deleting:
+  // setData((list) => [newItem, ...list]).
+  const setData = useCallback((update) => setState((previous) => ({ ...previous, data: update(previous.data) })), []);
+
+  return { ...state, reload, setData };
 }

@@ -9,15 +9,18 @@ and meal plans, and review their progress.
 ## Project Status
 
 The Express server is set up with a shared MongoDB Atlas connection,
-sign-up and sign-in, and a health check. The React client is set up
-with the shared design tokens and components; its pages are not built yet.
+sign-up and sign-in, and a health check. The React client has the
+shared design tokens and components, the landing page, login, sign-up,
+the home hub and the exercise library. Feature pages that aren't built
+yet show a placeholder.
 
 Features listed below are planned, not completed.
 
 ## Technology Stack
 
 - Frontend: React, Vite, JavaScript
-- Styling and UI: Tailwind CSS, shadcn/ui, Motion for React
+- Styling: Tailwind CSS, with the team's own components from
+  `DESIGN.md`
 - Backend: Node.js, Express
 - Database: MongoDB, Mongoose
 - Deployment: Render (frontend and backend), MongoDB Atlas (database)
@@ -28,28 +31,25 @@ Features listed below are planned, not completed.
 
 ## Planned Features
 
-- User accounts, profiles, and fitness goals
-- Exercise library
-- Workout logging and history
-- Personalized workout plans
-- Food diary with optional food photos
-- Calorie and macronutrient tracking
-- Recipe nutrition calculator
-- Meal planning
-- Body measurements and progress charts
-- Fitness and nutrition dashboard
+| Module | Member 1 | Member 2 | Member 3 |
+| --- | --- | --- | --- |
+| 1 | Exercise library with favourites (wger API) | AI meal photo nutrition estimate (Gemini API) | Measurements, goals, and progress |
+| 2 | Workout sessions | Recipe nutrition calculator | Activity tracking |
+| 3 | Workout programme generator | Meal scheduling and shopping list | Weekly review and suggestions |
+| 3 | Workout programme adjustment | Habit tracking | Premium packages (SSLCOMMERZ sandbox) |
 
-FitFaat will not request personal profile photos, body photos,
-or progress photos. Photo uploads are intended only for food.
+Sign-up, sign-in, profiles, the food diary, and the dashboard
+support these features but are not counted as features.
 
 See [requirements](docs/requirements/requirements.md) for the detailed
 feature list.
 
 ## Main Directories
 
-- `client/`: React frontend
+- `client/`: React frontend (not created yet)
 - `server/`: Express backend
 - `docs/requirements/`: Feature requirements
+- `docs/api/`: API documentation and Postman collection
 
 ## Project Documents
 
@@ -168,6 +168,29 @@ Sending only a count, `"daysPerWeek": 3`, keeps each template's own weekdays.
 Never commit real credentials, local environment files, or uploaded
 user images.
 
+Recipe nutrition calculator (4.5). Portions logged to the food diary store a frozen nutrition snapshot so later recipe edits do not alter past diary entries.
+
+| Method | Endpoint | Body / query | Auth |
+| --- | --- | --- | --- |
+| GET | `/api/v1/recipes` | None | Bearer token |
+| POST | `/api/v1/recipes` | `name`, `notes?`, `splitMode`, `servings?`, `cookedWeightGrams?`, `ingredients` | Bearer token |
+| GET | `/api/v1/recipes/:id` | None | Bearer token |
+| PUT | `/api/v1/recipes/:id` | `name`, `notes?`, `splitMode`, `servings?`, `cookedWeightGrams?`, `ingredients` | Bearer token |
+| DELETE | `/api/v1/recipes/:id` | None | Bearer token |
+| POST | `/api/v1/recipes/:id/log` | `date?`, `mealType?`, `amount?` | Bearer token |
+
+Habit tracking (4.10). Supports completion-based and measurable daily goals, 28-day history grids, and in-app reminders.
+
+| Method | Endpoint | Body / query | Auth |
+| --- | --- | --- | --- |
+| GET | `/api/v1/habits` | `date?` (`YYYY-MM-DD`) | Bearer token |
+| GET | `/api/v1/habits/reminders` | `date?`, `time?` (`HH:MM`) | Bearer token |
+| POST | `/api/v1/habits` | `name`, `goalType`, `targetValue?`, `unit?`, `repeatDays?`, `reminderEnabled?`, `reminderTime?` | Bearer token |
+| GET | `/api/v1/habits/:id` | `date?`, `days?` (1–90, default 28) | Bearer token |
+| PATCH | `/api/v1/habits/:id` | `name`, `goalType`, `targetValue?`, `unit?`, `repeatDays?`, `reminderEnabled?`, `reminderTime?` | Bearer token |
+| DELETE | `/api/v1/habits/:id` | None | Bearer token |
+| POST | `/api/v1/habits/:id/progress` | `date?`, `value?` or `delta?` | Bearer token |
+| POST | `/api/v1/habits/:id/dismiss-reminder` | `date?` | Bearer token |
 ### Frontend
 
 The client is React + Vite with Tailwind CSS v4. Start the server first,
@@ -183,6 +206,9 @@ so no extra client settings are needed.
 
 - `http://localhost:5173/kit` shows every shared component with sample
   content (development only). Check new components there against Figma.
+- Run the client tests with `npm run test:client`. They use Node's
+  built-in test runner, so they cover plain JavaScript (calculations and
+  form checks), not components. Put them in `client/test/`.
 - Build for production with `npm run build:client`. When the client
   and server are hosted separately, set `VITE_API_URL` to the server's
   address (see `client/.env.example`).
@@ -205,6 +231,28 @@ so no extra client settings are needed.
   message. `useApiData` in `client/src/hooks/` handles loading and error
   states for a page.
 - Feature pages go in `client/src/features/<feature>/`.
+- Every signed-in feature page is listed in `client/src/app/navigation.js`
+  (path, group, colour, icon). The hub tiles, the feature header's
+  breadcrumb and pills, and the routes all read that list. Until your page
+  is built, its route shows `FeaturePlaceholderPage`; when it's ready, add
+  your page to `BUILT_PAGES` in `client/src/app/App.jsx`.
+- Read who is signed in with `useAuth()` from
+  `client/src/features/auth/useAuth.js`: `{ user, status, signOut }`.
+  Routes inside `<RequireAuth>` in `App.jsx` are only for signed-in users.
+- Add your feature's summary to the home hub in
+  `client/src/features/hub/hubService.js` once your API is in `main`.
+  Use real records only; leave the tile without a summary otherwise.
+
+Client routes:
+
+| Path | Page | Who can open it |
+| --- | --- | --- |
+| `/` | Landing page when signed out, home hub when signed in | Everyone |
+| `/login`, `/signup` | Login and sign-up (one step) | Signed-out visitors |
+| `/exercises` | Exercise library: search and filters, or `?tab=favourites` | Signed-in users |
+| `/exercises/:id` | Exercise detail (wger id) | Signed-in users |
+| `/workouts`, `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
+| `/kit` | Component gallery | Development only |
 
 ## Team Workflow
 
@@ -232,6 +280,3 @@ Tell the AI to read `AGENTS.md` and the relevant sections of
 
 Each developer remains responsible for understanding, testing,
 and explaining the code they submit.
-
-Automation, advanced repository configuration, and additional
-documentation will be introduced later when needed.

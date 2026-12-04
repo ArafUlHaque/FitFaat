@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { defineConfig } from "vite";
@@ -17,13 +18,19 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: { "@": path.resolve(import.meta.dirname, "src") },
+      dedupe: ["react", "react-dom"],
     },
     server: {
       port: 5173,
       // In development the client calls /api/... and Vite forwards it to Express,
       // so the browser sees one origin and needs no CORS.
       proxy: {
-        "/api": { target: `http://127.0.0.1:${apiPort}`, changeOrigin: true },
+        "/api": {
+          target: `http://127.0.0.1:${apiPort}`,
+          changeOrigin: true,
+          // Avoid Node keep-alive socket reuse races (ECONNRESET) when Express closes idle sockets.
+          agent: new http.Agent({ keepAlive: false }),
+        },
       },
     },
   };

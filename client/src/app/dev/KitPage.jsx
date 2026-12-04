@@ -7,6 +7,7 @@ import {
   IconChartLine,
   IconChefHat,
   IconDiamond,
+  IconHeart,
   IconNotebook,
   IconRefresh,
   IconRun,
@@ -20,10 +21,13 @@ import Avatar from "@/components/Avatar.jsx";
 import Button from "@/components/Button.jsx";
 import ChoiceChip from "@/components/ChoiceChip.jsx";
 import DayToggle from "@/components/DayToggle.jsx";
+import EmptyState from "@/components/EmptyState.jsx";
+import ExerciseCard from "@/components/ExerciseCard.jsx";
 import FeatureHeader from "@/components/FeatureHeader.jsx";
 import FeatureTile from "@/components/FeatureTile.jsx";
 import FilterChip from "@/components/FilterChip.jsx";
 import GoalOption from "@/components/GoalOption.jsx";
+import HeartToggle from "@/components/HeartToggle.jsx";
 import HubTile from "@/components/HubTile.jsx";
 import Input from "@/components/Input.jsx";
 import Logo from "@/components/Logo.jsx";
@@ -31,6 +35,7 @@ import NavPill from "@/components/NavPill.jsx";
 import PageContainer from "@/components/PageContainer.jsx";
 import Pill from "@/components/Pill.jsx";
 import PremiumTile from "@/components/PremiumTile.jsx";
+import Select from "@/components/Select.jsx";
 import Skeleton from "@/components/Skeleton.jsx";
 import StepProgress from "@/components/StepProgress.jsx";
 import Tabs from "@/components/Tabs.jsx";
@@ -50,6 +55,9 @@ const DAYS = [
   ["sat", "S", "Saturday"],
   ["sun", "S", "Sunday"],
 ];
+
+// Shown in the account menus at the top of this page. Signing out does nothing here.
+const SAMPLE_USER = { name: "Sample User", email: "sample.user@example.com" };
 
 const TILE_COLOURS = ["lime", "orange", "purple", "blue", "yellow", "pink"];
 
@@ -94,17 +102,18 @@ export default function KitPage() {
   const [step, setStep] = useState(2);
   const [view, setView] = useState("all");
   const [filters, setFilters] = useState(["Chest", "Barbell"]);
+  const [saved, setSaved] = useState(true);
 
   const toggle = (list, setList, value) =>
     setList(list.includes(value) ? list.filter((item) => item !== value) : [...list, value]);
 
   return (
     <div className="flex min-h-dvh flex-col gap-12 pb-24">
-      <TopBar userName="Sample User" />
+      <TopBar user={SAMPLE_USER} />
       <FeatureHeader
         group="Training"
         page="Exercise library"
-        userName="Sample User"
+        user={SAMPLE_USER}
         pages={[
           { label: "Library", to: "/kit", colour: "lime" },
           { label: "Workouts", to: "/workouts", colour: "orange" },
@@ -319,6 +328,32 @@ export default function KitPage() {
           >
             Exercise data isn't loading right now.
           </AlertBanner>
+        </Section>
+
+        <Section title="Heart Toggle, Exercise Card, Select">
+          <div className="grid items-start gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <ExerciseCard
+              exercise={{ name: "Bench press", muscles: ["Chest"], equipment: ["Barbell", "Bench"] }}
+              to="/kit"
+              saved={saved}
+              onToggleSaved={() => setSaved(!saved)}
+            />
+            <div className="flex gap-3">
+              <HeartToggle saved={false} label="Not saved" />
+              <HeartToggle saved label="Saved" />
+            </div>
+            <Select label="Muscle group" options={[{ value: "", label: "Any" }, { value: "4", label: "Chest" }]} />
+          </div>
+        </Section>
+
+        <Section title="Empty State">
+          <EmptyState
+            icon={IconHeart}
+            title="Save your go-to exercises"
+            actions={<Button size="s">Browse exercises</Button>}
+          >
+            Tap the heart on any exercise and it shows up here, ready for your next workout.
+          </EmptyState>
         </Section>
 
         <Section title="Skeleton (loading)">

@@ -251,6 +251,44 @@ header:
 Summaries on the hub must use the user's real records. Show missing
 data as empty, not invented.
 
+**Account menu.** Selecting the avatar opens a small menu with the
+user's name and email and a Sign out item. It isn't in Figma yet; add
+it to the App shell kit.
+
+### Where the code differs from Figma
+
+These were agreed for the first client release. Update Figma to match.
+
+- **Sign-up is one step.** Only name, email and password. The goal,
+  experience, equipment and training-day questions (Figma sign-up
+  steps 2 and 3) are asked by the programme generator instead. Step 1
+  has no Step Header, its subtitle is "Free to use. Takes less than a
+  minute.", and its button says "Create account".
+- **Landing "How it works"**: step 1 is "Create your account", and
+  step 2 describes the generator's questions. The landing nav links
+  are Features and How it works, and the CTA subtitle is "Create a
+  free account and build your first workout plan."
+- **Left out until they exist**: "Forgot password?" on login, and the
+  Privacy, Terms and Contact links in the landing footer.
+- **Hub calories** shows no daily target ("/ 2,200 kcal"), because no
+  feature sets one yet.
+- **Hub on phones**: one column of Today cards and tiles (two columns of
+  tiles on tablets). There is no mobile hub in Figma yet.
+- **Exercise library** (`/exercises`, `/exercises/:id`):
+  - A loading state shows grey placeholder cards. It isn't in Figma yet.
+  - More than 20 results get Previous and Next buttons with "Page 2 of
+    10" below the grid.
+  - Clear filters removes the muscle and equipment chips. The No results
+    button clears the search as well ("Clear search and filters").
+  - The Heart Toggle's label stays "Save {exercise} to favourites", and
+    `aria-pressed` says whether it is saved.
+  - On the detail page, the save button reads "Add to favourites" until
+    the exercise is saved. The "Example data" pill is left out because the
+    data is real, and the wger credit line is shown because the CC BY-SA
+    licence requires it.
+  - On phones the cards are one column, the filters stack and the
+    detail page puts the media above the text.
+
 ## Screen Rules
 
 These come from `docs/requirements/requirements.md` and apply to every

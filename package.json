@@ -12,6 +12,7 @@
     "dev:client": "npm run dev -w client",
     "build:client": "npm run build -w client",
     "test:server": "npm test -w server",
+    "test:client": "npm test -w client",
     "seed:templates": "npm run seed:templates -w server"
   }
 }

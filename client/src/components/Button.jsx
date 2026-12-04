@@ -21,16 +21,19 @@ const SIZES = {
 };
 
 /**
- * Renders a <button>, or a router <Link> when `to` is given.
+ * Renders a <button>, a router <Link> when `to` is given, or a plain <a> when `href` is
+ * given (for jumping to a section of the same page, which router links don't scroll to).
  *
  *   <Button onClick={save}>Save</Button>
  *   <Button to="/signup" variant="secondary" size="s">Sign up</Button>
  *   <Button to="/" variant="secondary" size="nav" icon={IconArrowLeft}>Home</Button>
+ *   <Button href="#how-it-works" variant="secondary">See how it works</Button>
  */
 export default function Button({
   variant = "primary",
   size = "m",
   to,
+  href,
   icon: Icon,
   type = "button",
   className,
@@ -58,6 +61,13 @@ export default function Button({
       <Link to={to} className={classes} {...props}>
         {content}
       </Link>
+    );
+  }
+  if (href) {
+    return (
+      <a href={href} className={classes} {...props}>
+        {content}
+      </a>
     );
   }
   return (
