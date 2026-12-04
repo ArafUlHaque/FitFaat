@@ -11,6 +11,7 @@ import ExerciseDetailPage from "@/features/exercises/ExerciseDetailPage.jsx";
 import ExerciseLibraryPage from "@/features/exercises/ExerciseLibraryPage.jsx";
 import HubPage from "@/features/hub/HubPage.jsx";
 import LandingPage from "@/features/landing/LandingPage.jsx";
+import MeasurementsPage from "@/features/measurements/MeasurementsPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
 import { ALL_FEATURE_PAGES, PREMIUM_PAGE } from "./navigation.js";
 import NotFoundPage from "./NotFoundPage.jsx";
@@ -52,7 +53,11 @@ export default function App() {
               <Route
                 key={page.key}
                 path={page.path}
-                element={BUILT_PAGES[page.key] ?? <FeaturePlaceholderPage page={page} />}
+                element={
+                  page.key === "measurements" ? (
+                    <MeasurementsPage page={page} />
+                  ) : (BUILT_PAGES[page.key] ?? <FeaturePlaceholderPage page={page} />)
+                }
               />
             ))}
             <Route path="/exercises/:id" element={<ExerciseDetailPage />} />
