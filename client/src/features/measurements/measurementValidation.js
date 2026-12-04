@@ -63,7 +63,7 @@ function parsePositiveMeasurementNumber(raw, label, max = 500) {
  * Validates the measurement form and builds a clean payload matching
  * POST /api/v1/measurements and PUT /api/v1/measurements/:id.
  */
-export function validateMeasurementForm(values) {
+export function validateMeasurementForm(values, today = todayDateString()) {
   const errors = {};
   const payload = {};
 
@@ -72,6 +72,9 @@ export function validateMeasurementForm(values) {
     errors.date = "Date is required.";
   } else if (!isValidYmdDate(dateVal)) {
     errors.date = "Enter a valid calendar date.";
+  } else if (dateVal > today) {
+    // YYYY-MM-DD strings compare correctly as text. The server rejects future dates too.
+    errors.date = "Date can't be in the future.";
   } else {
     payload.date = dateVal;
   }
