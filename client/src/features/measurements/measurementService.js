@@ -17,6 +17,12 @@ export async function loadMeasurementsPageData(signal) {
   };
 }
 
+export async function loadLatestMeasurement(signal) {
+  const { measurements } = await apiRequest("/measurements", { signal });
+  if (!Array.isArray(measurements) || measurements.length === 0) return null;
+  return measurements[measurements.length - 1];
+}
+
 export async function createMeasurement(payload) {
   const { measurement } = await apiRequest("/measurements", {
     method: "POST",

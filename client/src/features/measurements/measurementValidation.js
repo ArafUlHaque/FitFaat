@@ -21,6 +21,17 @@ export const GOAL_TYPES = [
   { value: "maintenance", label: "Maintain weight" },
 ];
 
+export function inferGoalType(startWeight, targetWeight) {
+  const start = Number(startWeight);
+  const target = Number(targetWeight);
+  if (!Number.isFinite(start) || !Number.isFinite(target) || start <= 0 || target <= 0) {
+    return null;
+  }
+  if (target < start) return "weight_loss";
+  if (target > start) return "muscle_gain";
+  return "maintenance";
+}
+
 export function todayDateString() {
   const now = new Date();
   const year = now.getFullYear();
@@ -190,6 +201,21 @@ export function formatShortDate(dateStr) {
     year: "numeric",
     timeZone: "UTC",
   });
+}
+
+export function formatRelativeDateLabel(dateStr, referenceDate = todayDateString()) {
+  if (!dateStr) return "—";
+  const clean = String(dateStr).split("T")[0];
+  if (clean === referenceDate) return "Today";
+
+  const parts = referenceDate.split("-").map(Number);
+  if (parts.length === 3 && parts.every(Number.isFinite)) {
+    const yesterday = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] - 1));
+    const yesterdayStr = yesterday.toISOString().split("T")[0];
+    if (clean === yesterdayStr) return "Yesterday";
+  }
+
+  return formatShortDate(clean);
 }
 
 export function formatChartAxisDate(dateStr) {

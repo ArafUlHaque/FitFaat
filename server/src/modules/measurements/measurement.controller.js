@@ -352,6 +352,7 @@ export async function getProgress(req, res) {
         progressPercentage = Math.min(100, Math.max(0, Math.round((achieved / totalDistance) * 1000) / 10));
       } else {
         remainingToGoal = Math.round(Math.abs(currentWeight - targetWeight) * 10) / 10;
+        progressPercentage = remainingToGoal === 0 ? 100 : 0;
       }
     }
   } else if (activeGoal && typeof activeGoal.startWeight === "number") {

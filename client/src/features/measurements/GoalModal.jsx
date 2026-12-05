@@ -4,17 +4,30 @@ import AlertBanner from "@/components/AlertBanner.jsx";
 import Button from "@/components/Button.jsx";
 import ChoiceChip from "@/components/ChoiceChip.jsx";
 import Input from "@/components/Input.jsx";
-import { GOAL_TYPES, todayDateString, validateGoalForm } from "./measurementValidation.js";
+import {
+  GOAL_TYPES,
+  inferGoalType,
+  todayDateString,
+  validateGoalForm,
+} from "./measurementValidation.js";
 
-function buildGoalValues(goal, latestWeight) {
+function buildGoalValues(goal, latestWeight, isGoalAchieved) {
+  const shouldRebaseline = Boolean(isGoalAchieved && typeof latestWeight === "number");
+  const startWeight = shouldRebaseline ? latestWeight : (goal?.startWeight ?? latestWeight ?? "");
+  const targetWeight = goal?.targetWeight ?? "";
+  const inferred = inferGoalType(startWeight, targetWeight);
   return {
-    goalType: goal?.goalType ?? "weight_loss",
-    targetWeight: goal?.targetWeight ?? "",
-    startWeight: goal?.startWeight ?? latestWeight ?? "",
+    goalType: shouldRebaseline && inferred ? inferred : (goal?.goalType ?? inferred ?? "weight_loss"),
+    targetWeight,
+    startWeight,
     targetBodyFat: goal?.targetBodyFat ?? "",
-    startDate: goal?.startDate ? String(goal.startDate).split("T")[0] : todayDateString(),
+    startDate: shouldRebaseline
+      ? todayDateString()
+      : goal?.startDate
+        ? String(goal.startDate).split("T")[0]
+        : todayDateString(),
     targetDate: goal?.targetDate ? String(goal.targetDate).split("T")[0] : "",
-    status: goal?.status ?? "active",
+    status: shouldRebaseline ? "active" : (goal?.status ?? "active"),
   };
 }
 
@@ -23,10 +36,11 @@ export default function GoalModal({
   goal,
   latestWeight,
   hasMeasurements,
+  isGoalAchieved = false,
   onClose,
   onSave,
 }) {
-  const [values, setValues] = useState(() => buildGoalValues(goal, latestWeight));
+  const [values, setValues] = useState(() => buildGoalValues(goal, latestWeight, isGoalAchieved));
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -35,11 +49,11 @@ export default function GoalModal({
 
   useEffect(() => {
     if (isOpen) {
-      setValues(buildGoalValues(goal, latestWeight));
+      setValues(buildGoalValues(goal, latestWeight, isGoalAchieved));
       setErrors({});
       setSubmitError("");
     }
-  }, [isOpen, goal, latestWeight]);
+  }, [isOpen, goal, latestWeight, isGoalAchieved]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -53,7 +67,14 @@ export default function GoalModal({
   if (!isOpen) return null;
 
   function handleChange(field, nextValue) {
-    setValues((prev) => ({ ...prev, [field]: nextValue }));
+    setValues((prev) => {
+      const next = { ...prev, [field]: nextValue };
+      if (field === "startWeight" || field === "targetWeight") {
+        const inferred = inferGoalType(next.startWeight, next.targetWeight);
+        if (inferred) next.goalType = inferred;
+      }
+      return next;
+    });
     if (errors[field]) {
       setErrors((prev) => {
         const copy = { ...prev };
@@ -198,6 +219,34 @@ export default function GoalModal({
               error={errors.targetDate}
             />
           </div>
+
+          {hasExistingGoal && typeof latestWeight === "number" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-field-border bg-cream px-3 py-2">
+              <span className="text-caption text-body">
+                {isGoalAchieved
+                  ? `Starting baseline pre-filled from your latest weight (${latestWeight} kg).`
+                  : `Latest logged weight: ${latestWeight} kg`}
+              </span>
+              {(Number(values.startWeight) !== latestWeight || values.startDate !== todayDateString()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const inferred = inferGoalType(latestWeight, values.targetWeight);
+                    setValues((prev) => ({
+                      ...prev,
+                      startWeight: String(latestWeight),
+                      startDate: todayDateString(),
+                      status: "active",
+                      ...(inferred ? { goalType: inferred } : {}),
+                    }));
+                  }}
+                  className="text-caption font-extrabold text-purple-ink underline hover:text-primary"
+                >
+                  Use {latestWeight} kg &amp; today as baseline
+                </button>
+              )}
+            </div>
+          )}
 
           <Input
             label="Target body fat (optional)"
