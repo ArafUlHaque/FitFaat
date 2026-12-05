@@ -5,6 +5,7 @@ import TopBar from "@/components/TopBar.jsx";
 import { FEATURE_GROUPS, PREMIUM_PAGE } from "@/app/navigation.js";
 import { useAuth } from "@/features/auth/useAuth.js";
 import { useApiData } from "@/hooks/useApiData.js";
+import { loadLatestMeasurement } from "@/features/measurements/measurementService.js";
 import { loadFavourites, loadProgrammes } from "./hubService.js";
 import { firstName, formatHubDate, plural } from "./hubSummary.js";
 import { CaloriesCard, WeightCard, WorkoutCard } from "./TodayCards.jsx";
@@ -32,9 +33,13 @@ export default function HubPage() {
   const { user, signOut } = useAuth();
   const programmes = useApiData(loadProgrammes, []);
   const favourites = useApiData(loadFavourites, []);
+  const latestMeasurement = useApiData(loadLatestMeasurement, []);
 
   // The Empty screen's welcome, once we know the user has nothing saved yet.
-  const isNewUser = programmes.data?.length === 0 && favourites.data?.length === 0;
+  const isNewUser =
+    programmes.data?.length === 0 &&
+    favourites.data?.length === 0 &&
+    latestMeasurement.data === null;
   const summaries = tileSummaries({ programmes, favourites });
 
   return (
@@ -57,7 +62,7 @@ export default function HubPage() {
           <div className="grid gap-6 lg:grid-cols-3">
             <WorkoutCard programmes={programmes} />
             <CaloriesCard />
-            <WeightCard />
+            <WeightCard latestMeasurement={latestMeasurement} />
           </div>
         </section>
 

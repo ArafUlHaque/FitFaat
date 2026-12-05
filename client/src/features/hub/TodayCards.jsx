@@ -2,6 +2,7 @@ import Button from "@/components/Button.jsx";
 import Skeleton from "@/components/Skeleton.jsx";
 import { pathOf } from "@/app/navigation.js";
 import { cn } from "@/utils/cn.js";
+import { formatRelativeDateLabel } from "@/features/measurements/measurementValidation.js";
 import { plural, todaysWorkout } from "./hubSummary.js";
 
 // One card in the hub's "Today" row (Figma 56:220): a coloured label, then the content.
@@ -108,18 +109,39 @@ export function CaloriesCard() {
   );
 }
 
-// Weight. Member 3's measurements API (GET /measurements/progress) isn't in main yet;
-// when it is, load the latest weight and trend in hubService.js and show them here.
-export function WeightCard() {
+// Weight: populated from the user's latest logged measurement via measurementService.
+export function WeightCard({ latestMeasurement }) {
+  const { data, error, isLoading, reload } = latestMeasurement ?? {};
+
   return (
     <TodayCard label="Weight" labelColour="text-pink-ink">
-      <p className="text-h2 text-primary" aria-label="No weight">
-        —
-      </p>
-      <p className="text-body-s text-body">No weight recorded yet.</p>
-      <Button to={pathOf("measurements")} variant="secondary" size="s" className="mt-1">
-        Add weight
-      </Button>
+      {isLoading && <CardLoading />}
+      {error && <CardError message="We couldn't load your weight." onRetry={reload} />}
+
+      {!isLoading && !error && data && (
+        <>
+          <p className="flex items-baseline gap-1.5">
+            <span className="text-h2 text-primary">{data.weight}</span>
+            <span className="text-body-s text-body">kg</span>
+          </p>
+          <p className="text-body-s text-body">{formatRelativeDateLabel(data.date)}</p>
+          <Button to={pathOf("measurements")} variant="secondary" size="s" className="mt-1">
+            Update weight
+          </Button>
+        </>
+      )}
+
+      {!isLoading && !error && !data && (
+        <>
+          <p className="text-h2 text-primary" aria-label="No weight">
+            —
+          </p>
+          <p className="text-body-s text-body">No weight recorded yet.</p>
+          <Button to={pathOf("measurements")} variant="secondary" size="s" className="mt-1">
+            Add weight
+          </Button>
+        </>
+      )}
     </TodayCard>
   );
 }

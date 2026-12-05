@@ -50,6 +50,10 @@ export default function MeasurementsPage({ page }) {
   const measurements = data?.measurements ?? [];
   const latestWeight =
     measurements.length > 0 ? measurements[measurements.length - 1].weight : null;
+  const isGoalAchieved = Boolean(
+    progress?.goal &&
+      (progress.goal.status === "achieved" || (progress.summary?.progressPercentage ?? 0) >= 100),
+  );
 
   function focusCreateForm() {
     setEditingEntry(null);
@@ -202,6 +206,7 @@ export default function MeasurementsPage({ page }) {
         goal={progress?.goal ?? null}
         latestWeight={latestWeight}
         hasMeasurements={measurements.length > 0}
+        isGoalAchieved={isGoalAchieved}
         onClose={() => setIsGoalModalOpen(false)}
         onSave={handleSaveGoal}
       />
