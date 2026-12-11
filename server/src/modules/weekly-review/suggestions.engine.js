@@ -3,9 +3,23 @@
  * Generates suggestions strictly from non-empty recorded data for the target week.
  */
 
-function resolveStatus(ruleKey, savedResponses) {
+function resolveSavedState(ruleKey, savedResponses) {
   const saved = savedResponses.get(ruleKey);
-  return saved === "accepted" || saved === "dismissed" ? saved : "pending";
+  if (!saved) {
+    return { status: "pending", completed: false };
+  }
+  if (typeof saved === "string") {
+    return {
+      status: saved === "accepted" || saved === "dismissed" ? saved : "pending",
+      completed: false,
+    };
+  }
+  const status =
+    saved.status === "accepted" || saved.status === "dismissed" ? saved.status : "pending";
+  return {
+    status,
+    completed: status === "accepted" ? Boolean(saved.completed) : false,
+  };
 }
 
 function formatSigned(num, unit = "") {
@@ -34,7 +48,7 @@ export function generateSuggestions({
         category: "performance",
         title: `Increase load on ${ex.name}`,
         explanation: `You completed ${ex.name} across ${ex.sessionCount} sessions (${ex.totalSets} sets)${weightText} with a low average difficulty of ${ex.avgEffortScore}/3 (${ex.avgEffortLabel}). Consider adding 1.25–2.5 kg or 1–2 reps per set next week.`,
-        status: resolveStatus(ruleKey, savedResponses),
+        ...resolveSavedState(ruleKey, savedResponses),
       });
     }
 
@@ -55,7 +69,7 @@ export function generateSuggestions({
         category: "performance",
         title: `Schedule recovery for ${ex.name}`,
         explanation: `${ex.name} felt ${ex.avgEffortLabel} (${ex.avgEffortScore}/3 average difficulty) while total volume dropped by ${Math.abs(ex.deltas.volumeDeltaKg)} kg${pctText} to ${ex.totalVolumeKg} kg compared to last week. Consider a deload set or extra rest day.`,
-        status: resolveStatus(ruleKey, savedResponses),
+        ...resolveSavedState(ruleKey, savedResponses),
       });
     }
   }
@@ -87,7 +101,7 @@ export function generateSuggestions({
       category: "workout",
       title: "Rebuild workout consistency",
       explanation: `This week ${parts.join(", ")}. Locking in fixed training days or shortening sessions slightly can help restore momentum.`,
-      status: resolveStatus(ruleKey, savedResponses),
+      ...resolveSavedState(ruleKey, savedResponses),
     });
   }
 
@@ -120,7 +134,7 @@ export function generateSuggestions({
       category: "goal",
       title,
       explanation: `${reason} Review your weekly nutrition and training volume to realign with your target.`,
-      status: resolveStatus(ruleKey, savedResponses),
+      ...resolveSavedState(ruleKey, savedResponses),
     });
   }
 
@@ -144,7 +158,7 @@ export function generateSuggestions({
       category: "activity",
       title: "Weekly activity dropped",
       explanation: `Logged steps fell by ${dropPct}% from ${activity.previousWeek.totalSteps} to ${activity.totalSteps} this week. Adding a short daily walk can help keep daily energy expenditure steady.`,
-      status: resolveStatus(ruleKey, savedResponses),
+      ...resolveSavedState(ruleKey, savedResponses),
     });
   }
 

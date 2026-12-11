@@ -13,6 +13,14 @@ const EFFORT_SCORES = {
   hard: 3,
 };
 
+const EFFORT_BUCKETS = [
+  { score: 1, key: "easy", label: "Easy" },
+  { score: 2, key: "good", label: "Good" },
+  { score: 3, key: "hard", label: "Hard" },
+];
+
+const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 const round2 = (n) => Math.round(n * 100) / 100;
 const round1 = (n) => Math.round(n * 10) / 10;
 
@@ -99,9 +107,14 @@ function summarizeSessions(sessions) {
   let hasDuration = false;
 
   const exerciseMap = new Map();
+  const dailyCounts = new Map();
+  const effortCounts = { easy: 0, good: 0, hard: 0 };
 
   for (const session of sessions) {
     completedCount += 1;
+    if (typeof session.date === "string") {
+      dailyCounts.set(session.date, (dailyCounts.get(session.date) || 0) + 1);
+    }
     if (typeof session.durationMinutes === "number") {
       totalDurationMinutes += session.durationMinutes;
       hasDuration = true;
@@ -158,6 +171,7 @@ function summarizeSessions(sessions) {
         if (s.effort && EFFORT_SCORES[s.effort] !== undefined) {
           entry.effortSum += EFFORT_SCORES[s.effort];
           entry.effortCount += 1;
+          effortCounts[s.effort] += 1;
         }
       }
     }
@@ -168,10 +182,41 @@ function summarizeSessions(sessions) {
     totalSets,
     totalDurationMinutes: completedCount === 0 ? 0 : hasDuration ? totalDurationMinutes : null,
     exerciseMap,
+    dailyCounts,
+    effortCounts,
   };
 }
 
-function buildWorkoutComparison(curr, prev, plannedCount) {
+function buildDailyBreakdown(startISO, dailyCounts) {
+  return DAY_LABELS.map((day, index) => {
+    const date = addDaysISO(startISO, index);
+    return {
+      day,
+      date,
+      completedCount: dailyCounts.get(date) || 0,
+    };
+  });
+}
+
+function buildEffortBreakdown(effortCounts) {
+  const totalLogged = effortCounts.easy + effortCounts.good + effortCounts.hard;
+  if (totalLogged === 0) return null;
+
+  return {
+    totalLogged,
+    buckets: EFFORT_BUCKETS.map(({ score, key, label }) => {
+      const count = effortCounts[key];
+      return {
+        score,
+        label,
+        count,
+        percentage: Math.round((count / totalLogged) * 100),
+      };
+    }),
+  };
+}
+
+function buildWorkoutComparison(curr, prev, plannedCount, startISO) {
   const hasPrev = prev.completedCount > 0;
   const durationDelta =
     hasPrev && curr.totalDurationMinutes !== null && prev.totalDurationMinutes !== null
@@ -187,6 +232,8 @@ function buildWorkoutComparison(curr, prev, plannedCount) {
         : null,
     totalSets: curr.totalSets,
     totalDurationMinutes: curr.totalDurationMinutes,
+    dailyBreakdown: buildDailyBreakdown(startISO, curr.dailyCounts),
+    effortBreakdown: buildEffortBreakdown(curr.effortCounts),
     previousWeek: {
       completedCount: prev.completedCount,
       totalSets: prev.totalSets,
@@ -407,7 +454,7 @@ export async function getWeeklyReview(userId, rawWeekStart) {
   const currSummary = summarizeSessions(currSessions);
   const prevSummary = summarizeSessions(prevSessions);
 
-  const workouts = buildWorkoutComparison(currSummary, prevSummary, plannedCount);
+  const workouts = buildWorkoutComparison(currSummary, prevSummary, plannedCount, window.startISO);
   const exercises = buildExercisePerformance(currSummary.exerciseMap, prevSummary.exerciseMap);
   // Feature 4.6 (Activity) model does not exist in this repository; return null safely.
   const activity = null;
@@ -421,7 +468,10 @@ export async function getWeeklyReview(userId, rawWeekStart) {
   let suggestions = [];
   if (isPremium) {
     const savedMap = new Map(
-      savedResponseDocs.map((doc) => [doc.ruleKey, doc.status]),
+      savedResponseDocs.map((doc) => [
+        doc.ruleKey,
+        { status: doc.status, completed: Boolean(doc.completed) },
+      ]),
     );
     suggestions = generateSuggestions({
       weekStartISO: window.startISO,
@@ -451,7 +501,7 @@ export async function getWeeklyReview(userId, rawWeekStart) {
   };
 }
 
-export async function respondToSuggestion(userId, ruleKey, rawWeekStart, status) {
+export async function respondToSuggestion(userId, ruleKey, rawWeekStart, statusOrPayload) {
   const isPremium = await checkIsPremium(userId);
   if (!isPremium) {
     throw new ApiError(403, "Premium subscription required to respond to weekly suggestions");
@@ -468,32 +518,97 @@ export async function respondToSuggestion(userId, ruleKey, rawWeekStart, status)
     });
   }
 
-  if (status !== "accepted" && status !== "dismissed") {
+  const payload =
+    typeof statusOrPayload === "object" && statusOrPayload !== null
+      ? statusOrPayload
+      : { status: statusOrPayload };
+
+  const { status, completed } = payload;
+  const hasStatus = status !== undefined;
+  const hasCompleted = completed !== undefined;
+
+  if (hasCompleted && typeof completed !== "boolean") {
+    throw new ApiError(400, "Validation failed", {
+      completed: "completed must be a boolean",
+    });
+  }
+
+  if (hasStatus && status !== "accepted" && status !== "dismissed") {
     throw new ApiError(400, "Validation failed", {
       status: "status must be either 'accepted' or 'dismissed'",
     });
   }
 
-  const window = resolveWeekWindow(rawWeekStart.trim());
+  if (!hasStatus && !hasCompleted) {
+    throw new ApiError(400, "Validation failed", {
+      status: "status must be either 'accepted' or 'dismissed'",
+    });
+  }
 
-  const response = await WeeklySuggestionResponse.findOneAndUpdate(
-    {
-      user: userId,
-      weekStart: window.weekStartDate,
-      ruleKey: trimmedRuleKey,
-    },
-    {
-      $set: {
-        status,
-        respondedAt: new Date(),
+  if (status === "dismissed" && completed === true) {
+    throw new ApiError(400, "Validation failed", {
+      completed: "Cannot mark a dismissed suggestion as completed",
+    });
+  }
+
+  const window = resolveWeekWindow(rawWeekStart.trim());
+  const filter = {
+    user: userId,
+    weekStart: window.weekStartDate,
+    ruleKey: trimmedRuleKey,
+  };
+
+  if (!hasStatus && hasCompleted) {
+    const existing = await WeeklySuggestionResponse.findOne(filter).lean();
+    if (!existing || existing.status !== "accepted") {
+      throw new ApiError(400, "Validation failed", {
+        completed: "Only accepted suggestions can be marked as completed",
+      });
+    }
+
+    return WeeklySuggestionResponse.findOneAndUpdate(
+      filter,
+      {
+        $set: {
+          completed,
+          completedAt: completed ? new Date() : null,
+        },
       },
-    },
-    {
-      new: true,
-      upsert: true,
-      runValidators: true,
-    },
-  );
+      {
+        new: true,
+        runValidators: true,
+      },
+    );
+  }
+
+  const now = new Date();
+  const setFields = {
+    status,
+    respondedAt: now,
+  };
+  const setOnInsert = {};
+
+  if (status === "dismissed") {
+    setFields.completed = false;
+    setFields.completedAt = null;
+  } else if (hasCompleted) {
+    setFields.completed = completed;
+    setFields.completedAt = completed ? now : null;
+  } else {
+    setOnInsert.completed = false;
+    setOnInsert.completedAt = null;
+  }
+
+  const updateDoc = { $set: setFields };
+  if (Object.keys(setOnInsert).length > 0) {
+    updateDoc.$setOnInsert = setOnInsert;
+  }
+
+  const response = await WeeklySuggestionResponse.findOneAndUpdate(filter, updateDoc, {
+    new: true,
+    upsert: true,
+    runValidators: true,
+  });
 
   return response;
 }

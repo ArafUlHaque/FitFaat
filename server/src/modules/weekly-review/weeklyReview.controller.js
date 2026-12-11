@@ -12,9 +12,12 @@ export async function getWeeklyReviewHandler(req, res) {
 // PATCH /api/v1/weekly-review/suggestions/:ruleKey
 export async function respondToSuggestionHandler(req, res) {
   const { ruleKey } = req.params;
-  const { weekStart, status } = req.body || {};
+  const { weekStart, status, completed } = req.body || {};
 
-  const response = await respondToSuggestion(req.user._id, ruleKey, weekStart, status);
+  const response = await respondToSuggestion(req.user._id, ruleKey, weekStart, {
+    status,
+    completed,
+  });
   res.json({
     success: true,
     data: { response },

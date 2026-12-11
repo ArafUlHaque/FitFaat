@@ -127,31 +127,48 @@ describe("Feature 4.11: Weekly Review and Suggestions API", () => {
       return mockQuery(results);
     });
 
-    mock.method(WeeklySuggestionResponse, "findOneAndUpdate", async (filter, update) => {
+    mock.method(WeeklySuggestionResponse, "findOne", (filter) => {
       const uid = String(filter.user);
       const ws = filter.weekStart.getTime();
       const rk = filter.ruleKey;
+      const match =
+        db.suggestionResponses.find(
+          (r) => String(r.user) === uid && r.weekStart.getTime() === ws && r.ruleKey === rk,
+        ) || null;
+      return mockQuery(match);
+    });
+
+    mock.method(WeeklySuggestionResponse, "findOneAndUpdate", async (filter, update, options = {}) => {
+      const uid = String(filter.user);
+      const ws = filter.weekStart.getTime();
+      const rk = filter.ruleKey;
+      const setData = update.$set || {};
+      const insertData = update.$setOnInsert || {};
       let existing = db.suggestionResponses.find(
         (r) => String(r.user) === uid && r.weekStart.getTime() === ws && r.ruleKey === rk,
       );
       if (existing) {
-        existing.status = update.$set.status;
-        existing.respondedAt = update.$set.respondedAt;
+        if (setData.status !== undefined) existing.status = setData.status;
+        if (setData.respondedAt !== undefined) existing.respondedAt = setData.respondedAt;
+        if (setData.completed !== undefined) existing.completed = setData.completed;
+        if (setData.completedAt !== undefined) existing.completedAt = setData.completedAt;
         existing.updatedAt = new Date();
-      } else {
+      } else if (options.upsert) {
         existing = {
           id: new mongoose.Types.ObjectId().toString(),
           user: filter.user,
           weekStart: filter.weekStart,
           ruleKey: rk,
-          status: update.$set.status,
-          respondedAt: update.$set.respondedAt,
+          status: setData.status,
+          respondedAt: setData.respondedAt,
+          completed: setData.completed ?? insertData.completed ?? false,
+          completedAt: setData.completedAt ?? insertData.completedAt ?? null,
           createdAt: new Date(),
           updatedAt: new Date(),
         };
         db.suggestionResponses.push(existing);
       }
-      return existing;
+      return existing || null;
     });
   });
 
@@ -462,6 +479,199 @@ describe("Feature 4.11: Weekly Review and Suggestions API", () => {
     const overload = suggestions.find((s) => s.ruleKey === "progressive_overload:192:2026-12-07");
     const consistency = suggestions.find((s) => s.ruleKey === "consistency_drop:2026-12-07");
     assert.equal(overload.status, "accepted");
+    assert.equal(overload.completed, false);
     assert.equal(consistency.status, "dismissed");
+    assert.equal(consistency.completed, false);
+  });
+
+  it("6. dailyBreakdown maps Mon-Sun UTC dates accurately and sums to workouts.completedCount", async () => {
+    db.workouts.push(
+      { user: freeUserId, status: "completed", date: "2026-12-07", durationMinutes: 30, exercises: [] }, // Mon
+      { user: freeUserId, status: "completed", date: "2026-12-09", durationMinutes: 40, exercises: [] }, // Wed
+      { user: freeUserId, status: "completed", date: "2026-12-09", durationMinutes: 25, exercises: [] }, // Wed (2nd)
+      { user: freeUserId, status: "completed", date: "2026-12-13", durationMinutes: 35, exercises: [] }, // Sun
+    );
+
+    const res = await request(app)
+      .get("/api/v1/weekly-review?weekStart=2026-12-07")
+      .set("Authorization", `Bearer ${freeToken}`);
+
+    assert.equal(res.status, 200);
+    const { completedCount, dailyBreakdown } = res.body.data.comparison.workouts;
+    assert.equal(dailyBreakdown.length, 7);
+    assert.deepEqual(dailyBreakdown, [
+      { day: "Mon", date: "2026-12-07", completedCount: 1 },
+      { day: "Tue", date: "2026-12-08", completedCount: 0 },
+      { day: "Wed", date: "2026-12-09", completedCount: 2 },
+      { day: "Thu", date: "2026-12-10", completedCount: 0 },
+      { day: "Fri", date: "2026-12-11", completedCount: 0 },
+      { day: "Sat", date: "2026-12-12", completedCount: 0 },
+      { day: "Sun", date: "2026-12-13", completedCount: 1 },
+    ]);
+    const totalFromDaily = dailyBreakdown.reduce((sum, d) => sum + d.completedCount, 0);
+    assert.equal(totalFromDaily, completedCount);
+  });
+
+  it("7. effortBreakdown returns null when no efforts are logged and accurate counts/percentages when logged", async () => {
+    // No effort logged -> null
+    db.workouts.push({
+      user: freeUserId,
+      status: "completed",
+      date: "2026-12-07",
+      durationMinutes: 30,
+      exercises: [
+        {
+          exerciseId: 101,
+          name: "Squat",
+          sets: [{ weightKg: 80, reps: 5, done: true }],
+        },
+      ],
+    });
+
+    const emptyEffortRes = await request(app)
+      .get("/api/v1/weekly-review?weekStart=2026-12-07")
+      .set("Authorization", `Bearer ${freeToken}`);
+
+    assert.equal(emptyEffortRes.status, 200);
+    assert.equal(emptyEffortRes.body.data.comparison.workouts.effortBreakdown, null);
+
+    // Add 4 done sets with efforts: 2 easy, 1 good, 1 hard (and 1 undone set ignored)
+    db.workouts.push({
+      user: freeUserId,
+      status: "completed",
+      date: "2026-12-09",
+      durationMinutes: 45,
+      exercises: [
+        {
+          exerciseId: 102,
+          name: "Deadlift",
+          sets: [
+            { weightKg: 100, reps: 5, effort: "easy", done: true },
+            { weightKg: 100, reps: 5, effort: "easy", done: true },
+            { weightKg: 110, reps: 5, effort: "good", done: true },
+            { weightKg: 120, reps: 3, effort: "hard", done: true },
+            { weightKg: 130, reps: 1, effort: "hard", done: false },
+          ],
+        },
+      ],
+    });
+
+    const populatedEffortRes = await request(app)
+      .get("/api/v1/weekly-review?weekStart=2026-12-07")
+      .set("Authorization", `Bearer ${freeToken}`);
+
+    assert.equal(populatedEffortRes.status, 200);
+    assert.deepEqual(populatedEffortRes.body.data.comparison.workouts.effortBreakdown, {
+      totalLogged: 4,
+      buckets: [
+        { score: 1, label: "Easy", count: 2, percentage: 50 },
+        { score: 2, label: "Good", count: 1, percentage: 25 },
+        { score: 3, label: "Hard", count: 1, percentage: 25 },
+      ],
+    });
+  });
+
+  it("8. PATCH toggles completed on accepted suggestion, persists across GET, resets on dismiss, and enforces 400/403", async () => {
+    // Free user gets 403 when trying to complete
+    const freePatch = await request(app)
+      .patch("/api/v1/weekly-review/suggestions/progressive_overload:192:2026-12-07")
+      .set("Authorization", `Bearer ${freeToken}`)
+      .send({ weekStart: "2026-12-07", completed: true });
+    assert.equal(freePatch.status, 403);
+
+    db.subscriptions.push({
+      userId: premiumUserId,
+      status: "active",
+      endDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    });
+
+    db.workouts.push(
+      {
+        user: premiumUserId,
+        status: "completed",
+        date: "2026-12-07",
+        durationMinutes: 40,
+        exercises: [
+          {
+            exerciseId: 192,
+            name: "Barbell Bench Press",
+            sets: [{ weightKg: 70, reps: 8, effort: "easy", done: true }],
+          },
+        ],
+      },
+      {
+        user: premiumUserId,
+        status: "completed",
+        date: "2026-12-09",
+        durationMinutes: 40,
+        exercises: [
+          {
+            exerciseId: 192,
+            name: "Barbell Bench Press",
+            sets: [{ weightKg: 70, reps: 8, effort: "easy", done: true }],
+          },
+        ],
+      },
+    );
+
+    const ruleKey = "progressive_overload:192:2026-12-07";
+
+    // Cannot complete an unaccepted suggestion -> 400
+    const unacceptedRes = await request(app)
+      .patch(`/api/v1/weekly-review/suggestions/${ruleKey}`)
+      .set("Authorization", `Bearer ${premiumToken}`)
+      .send({ weekStart: "2026-12-07", completed: true });
+    assert.equal(unacceptedRes.status, 400);
+
+    // Non-boolean completed -> 400
+    const invalidBoolRes = await request(app)
+      .patch(`/api/v1/weekly-review/suggestions/${ruleKey}`)
+      .set("Authorization", `Bearer ${premiumToken}`)
+      .send({ weekStart: "2026-12-07", status: "accepted", completed: "yes" });
+    assert.equal(invalidBoolRes.status, 400);
+
+    // Accept first
+    const acceptRes = await request(app)
+      .patch(`/api/v1/weekly-review/suggestions/${ruleKey}`)
+      .set("Authorization", `Bearer ${premiumToken}`)
+      .send({ weekStart: "2026-12-07", status: "accepted" });
+    assert.equal(acceptRes.status, 200);
+    assert.equal(acceptRes.body.data.response.completed, false);
+
+    // Toggle completed: true
+    const completeRes = await request(app)
+      .patch(`/api/v1/weekly-review/suggestions/${ruleKey}`)
+      .set("Authorization", `Bearer ${premiumToken}`)
+      .send({ weekStart: "2026-12-07", completed: true });
+    assert.equal(completeRes.status, 200);
+    assert.equal(completeRes.body.data.response.completed, true);
+    assert.ok(completeRes.body.data.response.completedAt);
+
+    // Verify GET reflects completed: true
+    const getCompletedRes = await request(app)
+      .get("/api/v1/weekly-review?weekStart=2026-12-07")
+      .set("Authorization", `Bearer ${premiumToken}`);
+    assert.equal(getCompletedRes.status, 200);
+    const suggestionAfterComplete = getCompletedRes.body.data.suggestions.find(
+      (s) => s.ruleKey === ruleKey,
+    );
+    assert.equal(suggestionAfterComplete.completed, true);
+
+    // Dismissing resets completed to false and completedAt to null
+    const dismissRes = await request(app)
+      .patch(`/api/v1/weekly-review/suggestions/${ruleKey}`)
+      .set("Authorization", `Bearer ${premiumToken}`)
+      .send({ weekStart: "2026-12-07", status: "dismissed" });
+    assert.equal(dismissRes.status, 200);
+    assert.equal(dismissRes.body.data.response.status, "dismissed");
+    assert.equal(dismissRes.body.data.response.completed, false);
+    assert.equal(dismissRes.body.data.response.completedAt, null);
+
+    // Cannot complete a dismissed suggestion -> 400
+    const dismissedCompleteRes = await request(app)
+      .patch(`/api/v1/weekly-review/suggestions/${ruleKey}`)
+      .set("Authorization", `Bearer ${premiumToken}`)
+      .send({ weekStart: "2026-12-07", completed: true });
+    assert.equal(dismissedCompleteRes.status, 400);
   });
 });
