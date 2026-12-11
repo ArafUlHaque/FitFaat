@@ -16,6 +16,7 @@ import goalRoutes from "./modules/goals/goal.routes.js";
 import packageRoutes from "./modules/packages/package.routes.js";
 import paymentRoutes from "./modules/payments/payment.routes.js";
 import subscriptionRoutes from "./modules/subscriptions/subscription.routes.js";
+import weeklyReviewRoutes from "./modules/weekly-review/weeklyReview.routes.js";
 
 const app = express();
 
@@ -52,6 +53,9 @@ app.use("/api/v1/payments", paymentRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/v1/subscriptions", subscriptionRoutes);
 app.use("/api/subscriptions", subscriptionRoutes);
+
+// Feature 4.11: Weekly Review and Suggestions (Member 3)
+app.use("/api/v1/weekly-review", weeklyReviewRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
