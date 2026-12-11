@@ -165,6 +165,36 @@ Training days can be sent as the weekdays the user can train,
 `"trainingDays": ["mon", "wed", "sat"]`, so sessions land on those days.
 Sending only a count, `"daysPerWeek": 3`, keeps each template's own weekdays.
 
+Workout sessions (4.4). A session is saved as you go: Start creates an
+unfinished session, and each typed value or ticked set is saved at once.
+A user can have one unfinished session at a time. Weights are in kg; a
+set can be ticked only with a weight, reps and an effort (`easy`,
+`good` or `hard`). Session responses include `comparison`, the "last
+time" for each exercise. The rules are documented at the top of
+`server/src/modules/workouts/workout.rules.js`.
+
+| Method | Endpoint | Body / query | Auth |
+| --- | --- | --- | --- |
+| GET | `/api/v1/workouts/summary` | `date?` (`YYYY-MM-DD`) | Bearer token |
+| GET | `/api/v1/workouts` | `status?` (`completed` or `in_progress`), `page`, `limit` | Bearer token |
+| POST | `/api/v1/workouts` | `programmeId` + `weekday`, or `name?`; `date?` | Bearer token |
+| GET | `/api/v1/workouts/:id` | None | Bearer token |
+| PATCH | `/api/v1/workouts/:id` | `name?`, `date?`, `durationMinutes?` (after finishing) | Bearer token |
+| DELETE | `/api/v1/workouts/:id` | None | Bearer token |
+| POST | `/api/v1/workouts/:id/finish` | None | Bearer token |
+| POST | `/api/v1/workouts/:id/reopen` | None | Bearer token |
+| POST | `/api/v1/workouts/:id/exercises` | `exerciseId`, `sets?`, `name?` (used only if wger is down) | Bearer token |
+| DELETE | `/api/v1/workouts/:id/exercises/:entryId` | None | Bearer token |
+| POST | `/api/v1/workouts/:id/exercises/:entryId/sets` | `weightKg?`, `reps?`, `effort?` | Bearer token |
+| PATCH | `/api/v1/workouts/:id/exercises/:entryId/sets/:setId` | `weightKg?`, `reps?`, `effort?`, `done?` | Bearer token |
+| DELETE | `/api/v1/workouts/:id/exercises/:entryId/sets/:setId` | None | Bearer token |
+
+A new exercise starts with one set; Add set and the × on a set row add
+and remove sets. The rest timer runs in the browser: it counts from the
+ticked set's `completedAt`, so it survives a page refresh. Its length is
+the one the user picks for that exercise (kept in the browser's
+`localStorage`), else the programme's `plan.restSeconds`, else 90 s.
+
 Never commit real credentials, local environment files, or uploaded
 user images.
 
@@ -251,7 +281,10 @@ Client routes:
 | `/login`, `/signup` | Login and sign-up (one step) | Signed-out visitors |
 | `/exercises` | Exercise library: search and filters, or `?tab=favourites` | Signed-in users |
 | `/exercises/:id` | Exercise detail (wger id) | Signed-in users |
-| `/workouts`, `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
+| `/workouts` | Workouts: this week, today's programme day, past sessions | Signed-in users |
+| `/workouts/:id` | One workout: the live session while unfinished, the saved record once finished | Signed-in users |
+| `/workouts/:id/summary` | Finish summary, compared with last time | Signed-in users |
+| `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
 | `/kit` | Component gallery | Development only |
 
 ## Team Workflow

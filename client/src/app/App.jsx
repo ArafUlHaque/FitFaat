@@ -16,6 +16,9 @@ import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
 import { ALL_FEATURE_PAGES, PREMIUM_PAGE } from "./navigation.js";
 import NotFoundPage from "./NotFoundPage.jsx";
 import FoodDiaryPage from "@/features/food-diary/FoodDiaryPage.jsx";
+import FinishSummaryPage from "@/features/workouts/FinishSummaryPage.jsx";
+import WorkoutSessionPage from "@/features/workouts/WorkoutSessionPage.jsx";
+import WorkoutsPage from "@/features/workouts/WorkoutsPage.jsx";
 
 // The component gallery is loaded only in development, so it never ships to users.
 const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : null;
@@ -25,6 +28,7 @@ const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : 
 const BUILT_PAGES = {
   foodDiary: <FoodDiaryPage />,
   library: <ExerciseLibraryPage />,
+  workouts: <WorkoutsPage />,
 };
 
 // "/" is the landing page for visitors and the home hub once signed in (DESIGN.md → App Shell).
@@ -61,6 +65,8 @@ export default function App() {
               />
             ))}
             <Route path="/exercises/:id" element={<ExerciseDetailPage />} />
+            <Route path="/workouts/:id" element={<WorkoutSessionPage />} />
+            <Route path="/workouts/:id/summary" element={<FinishSummaryPage />} />
             <Route path={PREMIUM_PAGE.path} element={<FeaturePlaceholderPage page={PREMIUM_PAGE} />} />
           </Route>
 
