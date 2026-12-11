@@ -19,6 +19,7 @@ import FoodDiaryPage from "@/features/food-diary/FoodDiaryPage.jsx";
 import FinishSummaryPage from "@/features/workouts/FinishSummaryPage.jsx";
 import WorkoutSessionPage from "@/features/workouts/WorkoutSessionPage.jsx";
 import WorkoutsPage from "@/features/workouts/WorkoutsPage.jsx";
+import WeeklyReviewPage from "@/features/weekly-review/WeeklyReviewPage.jsx";
 
 // The component gallery is loaded only in development, so it never ships to users.
 const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : null;
@@ -29,6 +30,7 @@ const BUILT_PAGES = {
   foodDiary: <FoodDiaryPage />,
   library: <ExerciseLibraryPage />,
   workouts: <WorkoutsPage />,
+  weeklyReview: <WeeklyReviewPage />,
 };
 
 // "/" is the landing page for visitors and the home hub once signed in (DESIGN.md → App Shell).
