@@ -2,12 +2,14 @@ import { useState } from "react";
 import {
   IconBarbell,
   IconCalendar,
-  IconChartLine,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
   IconDiamond,
+  IconListCheck,
+  IconLock,
   IconNotebook,
+  IconPrinter,
   IconRulerMeasure,
   IconWalk,
   IconX,
@@ -36,9 +38,17 @@ import {
 
 const WEEKLY_REVIEW_PAGE = featurePage("weeklyReview");
 
+const EFFORT_BUCKET_COLOURS = {
+  easy: { bar: "bg-lime", dot: "bg-lime" },
+  good: { bar: "bg-yellow", dot: "bg-yellow" },
+  hard: { bar: "bg-orange", dot: "bg-orange" },
+};
+
 function ReviewCard({ className = "", children }) {
   return (
-    <section className={`chunky flex flex-col gap-4 rounded-[20px] border-ink bg-canvas p-6 ${className}`}>
+    <section
+      className={`chunky break-inside-avoid flex flex-col gap-4 rounded-[20px] border-ink bg-canvas p-6 [print-color-adjust:exact] ${className}`}
+    >
       {children}
     </section>
   );
@@ -79,6 +89,89 @@ function StatBox({ label, value, delta }) {
   );
 }
 
+function ConsistencyStrip({ dailyBreakdown }) {
+  if (!Array.isArray(dailyBreakdown) || dailyBreakdown.length === 0) return null;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-caption text-body">Mon–Sun consistency</p>
+      <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+        {dailyBreakdown.map((entry) => {
+          const isActive = entry.completedCount > 0;
+          const sessionWord = entry.completedCount === 1 ? "session" : "sessions";
+          return (
+            <div
+              key={entry.date}
+              title={`${entry.date} · ${entry.completedCount} ${sessionWord}`}
+              className={`flex items-center justify-center gap-1 rounded-full border-2 px-1.5 py-1.5 text-caption [print-color-adjust:exact] ${
+                isActive
+                  ? "border-ink bg-orange font-extrabold text-primary"
+                  : "border-field-border bg-canvas text-body"
+              }`}
+            >
+              <span>{entry.day}</span>
+              {entry.completedCount > 1 && (
+                <span className="rounded-full bg-canvas/90 px-1.5 py-0.5 text-[11px] leading-none font-extrabold text-primary">
+                  {entry.completedCount}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function EffortSplitBar({ effortBreakdown, hasWorkouts }) {
+  if (!effortBreakdown || effortBreakdown.totalLogged === 0) {
+    if (!hasWorkouts) return null;
+    return <p className="text-caption text-body">No effort ratings logged this week</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-caption text-body">Effort split</p>
+
+      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-track [print-color-adjust:exact]">
+        {effortBreakdown.buckets
+          .filter((bucket) => bucket.count > 0)
+          .map((bucket) => {
+            const key = bucket.label.toLowerCase();
+            const colour = EFFORT_BUCKET_COLOURS[key]?.bar ?? "bg-track";
+            const widthPercent = (bucket.count / effortBreakdown.totalLogged) * 100;
+            return (
+              <div
+                key={bucket.label}
+                className={`h-full ${colour}`}
+                style={{ width: `${widthPercent}%` }}
+                title={`${bucket.label}: ${bucket.percentage}% (${bucket.count})`}
+              />
+            );
+          })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-body">
+        {effortBreakdown.buckets.map((bucket) => {
+          const key = bucket.label.toLowerCase();
+          const dotColour = EFFORT_BUCKET_COLOURS[key]?.dot ?? "bg-track";
+          return (
+            <span key={bucket.label} className="inline-flex items-center gap-1.5">
+              <span
+                className={`size-2.5 shrink-0 rounded-full border border-ink [print-color-adjust:exact] ${dotColour}`}
+                aria-hidden="true"
+              />
+              <span>
+                {bucket.label} {bucket.percentage}%
+              </span>
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function WorkoutsPillar({ workouts }) {
   const hasWorkouts = workouts.completedCount > 0;
   const hasPlanned = workouts.plannedCount !== null && workouts.plannedCount > 0;
@@ -103,7 +196,7 @@ function WorkoutsPillar({ workouts }) {
             No completed workouts logged for this week.
             {hasPlanned ? ` (0 of ${workouts.plannedCount} planned sessions)` : ""}
           </p>
-          <Button to={pathOf("workouts")} variant="secondary" size="s">
+          <Button to={pathOf("workouts")} variant="secondary" size="s" className="print:hidden">
             Go to workouts
           </Button>
         </div>
@@ -141,7 +234,7 @@ function WorkoutsPillar({ workouts }) {
           </div>
 
           {hasPlanned && (
-            <div className="flex flex-col gap-2 rounded-[16px] border-2 border-track bg-cream/60 px-4 py-3.5">
+            <div className="flex flex-col gap-2 rounded-[16px] border-2 border-track bg-cream/60 px-4 py-3.5 [print-color-adjust:exact]">
               <div className="flex items-center justify-between gap-2 text-label text-primary">
                 <span>Programme plan progress</span>
                 <span>
@@ -157,6 +250,13 @@ function WorkoutsPillar({ workouts }) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {(Array.isArray(workouts.dailyBreakdown) || workouts.effortBreakdown) && (
+        <div className="flex flex-col gap-3 border-t-2 border-track pt-3">
+          <ConsistencyStrip dailyBreakdown={workouts.dailyBreakdown} />
+          <EffortSplitBar effortBreakdown={workouts.effortBreakdown} hasWorkouts={hasWorkouts} />
         </div>
       )}
     </ReviewCard>
@@ -185,7 +285,7 @@ function ExercisePerformancePillar({ exercises }) {
           <p className="text-body-m text-body">No logged exercises recorded for this week.</p>
         </div>
       ) : (
-        <ul className="flex max-h-[380px] flex-col gap-3 overflow-y-auto pr-1">
+        <ul className="flex max-h-[380px] flex-col gap-3 overflow-y-auto pr-1 print:max-h-none print:overflow-visible">
           {exercises.map((ex) => (
             <li
               key={ex.exerciseId}
@@ -293,7 +393,7 @@ function GoalsPillar({ goals }) {
           <p className="text-body-m text-body">
             No active weight goal set. Set a goal to track your weekly pace and remaining target.
           </p>
-          <Button to={pathOf("measurements")} variant="secondary" size="s">
+          <Button to={pathOf("measurements")} variant="secondary" size="s" className="print:hidden">
             Set a goal
           </Button>
         </div>
@@ -342,7 +442,69 @@ function GoalsPillar({ goals }) {
   );
 }
 
-function SuggestionsSection({ isPremium, suggestions, weekStart, onRespond, submittingKey, actionError }) {
+function NextWeekFocusPanel({ acceptedSuggestions, weekStart, onToggleComplete, togglingKey }) {
+  if (acceptedSuggestions.length === 0) return null;
+
+  const completedCount = acceptedSuggestions.filter((item) => Boolean(item.completed)).length;
+
+  return (
+    <div className="chunky break-inside-avoid flex flex-col gap-4 rounded-[20px] border-ink bg-teal-pale/60 p-6 [print-color-adjust:exact]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-[12px] border-2 border-ink bg-canvas text-teal-ink">
+            <IconListCheck size={18} stroke={2} aria-hidden="true" />
+          </span>
+          <h3 className="text-h3 text-primary">Next week focus</h3>
+        </div>
+        <Pill colour="teal">
+          {completedCount} / {acceptedSuggestions.length} completed
+        </Pill>
+      </div>
+
+      <ul className="flex flex-col gap-3">
+        {acceptedSuggestions.map((suggestion) => {
+          const isCompleted = Boolean(suggestion.completed);
+          const isBusy = togglingKey === suggestion.ruleKey;
+
+          return (
+            <li
+              key={suggestion.ruleKey}
+              className="rounded-[16px] border-2 border-ink bg-canvas px-4 py-3"
+            >
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-3">
+                <input
+                  type="checkbox"
+                  checked={isCompleted}
+                  disabled={isBusy}
+                  onChange={() => onToggleComplete(suggestion.ruleKey, weekStart, !isCompleted)}
+                  className="size-5 shrink-0 cursor-pointer rounded border-2 border-ink accent-teal-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-ink disabled:cursor-not-allowed disabled:opacity-50"
+                />
+                <span className={`text-title text-primary ${isCompleted ? "line-through opacity-70" : ""}`}>
+                  {suggestion.title}
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function SuggestionsSection({
+  isPremium,
+  suggestions,
+  weekStart,
+  onRespond,
+  onToggleComplete,
+  submittingKey,
+  togglingKey,
+  actionError,
+}) {
+  const acceptedSuggestions = isPremium
+    ? suggestions.filter((item) => item.status === "accepted")
+    : [];
+
   return (
     <section aria-labelledby="weekly-suggestions-heading" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -352,17 +514,27 @@ function SuggestionsSection({ isPremium, suggestions, weekStart, onRespond, subm
             Personalized suggestions
           </h2>
         </div>
-        {isPremium && <Pill colour="teal" icon={IconDiamond}>FitFaat Premium</Pill>}
+        {isPremium && (
+          <Pill colour="teal" icon={IconDiamond} className="[print-color-adjust:exact]">
+            FitFaat Premium
+          </Pill>
+        )}
       </div>
 
       {actionError && <AlertBanner>{actionError}</AlertBanner>}
 
+      {isPremium && (
+        <NextWeekFocusPanel
+          acceptedSuggestions={acceptedSuggestions}
+          weekStart={weekStart}
+          onToggleComplete={onToggleComplete}
+          togglingKey={togglingKey}
+        />
+      )}
+
       {!isPremium ? (
-        <div className="chunky flex flex-col items-start justify-between gap-5 rounded-[20px] border-ink bg-teal-pale p-6 sm:flex-row sm:items-center">
+        <div className="chunky flex flex-col items-start justify-between gap-5 rounded-[20px] border-ink bg-teal-pale p-6 sm:flex-row sm:items-center print:hidden">
           <div className="flex flex-col gap-1.5">
-            <Pill colour="teal" icon={IconDiamond} className="w-fit bg-canvas">
-              Premium feature
-            </Pill>
             <h3 className="text-h3 text-primary">Unlock data-backed weekly coaching suggestions</h3>
             <p className="max-w-2xl text-body-m text-body">
               Get personalized overload, recovery, consistency, and goal-pace recommendations tailored to your recorded
@@ -385,13 +557,14 @@ function SuggestionsSection({ isPremium, suggestions, weekStart, onRespond, subm
               colour: "neutral",
             };
             const isBusy = submittingKey === suggestion.ruleKey;
+            const isPending = suggestion.status === "pending";
             const isAccepted = suggestion.status === "accepted";
             const isDismissed = suggestion.status === "dismissed";
 
             return (
               <article
                 key={suggestion.ruleKey}
-                className="chunky flex flex-col justify-between gap-4 rounded-[20px] border-ink bg-canvas p-6"
+                className="chunky break-inside-avoid flex flex-col justify-between gap-4 rounded-[20px] border-ink bg-canvas p-6 [print-color-adjust:exact]"
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -411,26 +584,28 @@ function SuggestionsSection({ isPremium, suggestions, weekStart, onRespond, subm
                   <p className="text-body-m text-body">{suggestion.explanation}</p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 border-t-2 border-track pt-4">
-                  <Button
-                    variant={isAccepted ? "primary" : "secondary"}
-                    size="s"
-                    icon={IconCheck}
-                    disabled={isBusy || isAccepted}
-                    onClick={() => onRespond(suggestion.ruleKey, weekStart, "accepted")}
-                  >
-                    {isAccepted ? "Accepted" : isBusy ? "Saving…" : "Accept"}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="s"
-                    icon={IconX}
-                    disabled={isBusy || isDismissed}
-                    onClick={() => onRespond(suggestion.ruleKey, weekStart, "dismissed")}
-                  >
-                    {isDismissed ? "Dismissed" : "Dismiss"}
-                  </Button>
-                </div>
+                {isPending && (
+                  <div className="flex flex-wrap items-center gap-3 border-t-2 border-track pt-4 print:hidden">
+                    <Button
+                      variant="secondary"
+                      size="s"
+                      icon={IconCheck}
+                      disabled={isBusy}
+                      onClick={() => onRespond(suggestion.ruleKey, weekStart, "accepted")}
+                    >
+                      {isBusy ? "Saving…" : "Accept"}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="s"
+                      icon={IconX}
+                      disabled={isBusy}
+                      onClick={() => onRespond(suggestion.ruleKey, weekStart, "dismissed")}
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
+                )}
               </article>
             );
           })}
@@ -458,6 +633,7 @@ export default function WeeklyReviewPage() {
   const { user, signOut } = useAuth();
   const [weekStart, setWeekStart] = useState(() => currentWeekMondayISO());
   const [submittingKey, setSubmittingKey] = useState(null);
+  const [togglingKey, setTogglingKey] = useState(null);
   const [actionError, setActionError] = useState("");
 
   const { data, error, isLoading, reload, setData } = useApiData(
@@ -469,6 +645,12 @@ export default function WeeklyReviewPage() {
   const displayedWeekStart = data?.weekRange?.start ?? weekStart;
   const displayedWeekEnd = data?.weekRange?.end ?? addDaysISO(displayedWeekStart, 6);
   const isCurrentWeek = displayedWeekStart >= currentMonday;
+  const formattedRange = formatWeekRange(displayedWeekStart, displayedWeekEnd);
+  const generatedDateLabel = new Date().toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
 
   function handlePrevWeek() {
     setActionError("");
@@ -485,13 +667,25 @@ export default function WeeklyReviewPage() {
     setSubmittingKey(ruleKey);
     setActionError("");
     try {
-      await respondToSuggestion(ruleKey, { weekStart: targetWeekStart, status });
+      const res = await respondToSuggestion(ruleKey, { weekStart: targetWeekStart, status });
+      const saved = res?.response;
       setData((prev) => {
         if (!prev) return prev;
         return {
           ...prev,
           suggestions: prev.suggestions.map((item) =>
-            item.ruleKey === ruleKey ? { ...item, status } : item,
+            item.ruleKey === ruleKey
+              ? {
+                  ...item,
+                  status: saved?.status ?? status,
+                  completed:
+                    saved?.completed !== undefined
+                      ? Boolean(saved.completed)
+                      : status === "dismissed"
+                        ? false
+                        : Boolean(item.completed),
+                }
+              : item,
           ),
         };
       });
@@ -502,31 +696,74 @@ export default function WeeklyReviewPage() {
     }
   }
 
+  async function handleToggleSuggestionComplete(ruleKey, targetWeekStart, completed) {
+    setTogglingKey(ruleKey);
+    setActionError("");
+    try {
+      const res = await respondToSuggestion(ruleKey, { weekStart: targetWeekStart, completed });
+      const saved = res?.response;
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          suggestions: prev.suggestions.map((item) =>
+            item.ruleKey === ruleKey
+              ? { ...item, completed: saved?.completed !== undefined ? Boolean(saved.completed) : completed }
+              : item,
+          ),
+        };
+      });
+    } catch (err) {
+      setActionError(err?.message || "Could not update checklist item. Please try again.");
+    } finally {
+      setTogglingKey(null);
+    }
+  }
+
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh print:min-h-0 print:bg-white">
       <title>{`${WEEKLY_REVIEW_PAGE.title} · FitFaat`}</title>
 
-      <FeatureHeader
-        group={WEEKLY_REVIEW_PAGE.group.label}
-        page={WEEKLY_REVIEW_PAGE.title}
-        pages={groupNavPills(WEEKLY_REVIEW_PAGE.group)}
-        user={user}
-        onSignOut={signOut}
-      />
+      <div className="print:hidden">
+        <FeatureHeader
+          group={WEEKLY_REVIEW_PAGE.group.label}
+          page={WEEKLY_REVIEW_PAGE.title}
+          pages={groupNavPills(WEEKLY_REVIEW_PAGE.group)}
+          user={user}
+          onSignOut={signOut}
+        />
+      </div>
 
-      <PageContainer as="main" className="flex flex-col gap-8 pt-8 pb-16">
-        <div className="flex flex-col justify-between gap-5 border-b-2 border-track pb-6 lg:flex-row lg:items-end">
+      <PageContainer as="main" className="flex flex-col gap-8 pt-8 pb-16 print:gap-6 print:pt-4 print:pb-4">
+        <header className="hidden border-b-2 border-ink pb-4 print:block">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h1 className="text-h2 text-primary">FitFaat — Weekly Coaching Summary</h1>
+            <span className="text-body-s text-body">Generated {generatedDateLabel}</span>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-body-s text-body">
+            <span>
+              Week: <strong className="font-bold text-primary">{formattedRange}</strong>
+            </span>
+            {(user?.name || user?.email) && (
+              <span>
+                Member:{" "}
+                <strong className="font-bold text-primary">
+                  {user?.name && user?.email ? `${user.name} (${user.email})` : user.name || user.email}
+                </strong>
+              </span>
+            )}
+          </div>
+        </header>
+
+        <div className="flex flex-col justify-between gap-5 border-b-2 border-track pb-6 lg:flex-row lg:items-end print:hidden">
           <div className="flex flex-col gap-2">
-            <Pill colour="neutral" icon={IconChartLine} className="w-fit border-2 border-track">
-              Progress review
-            </Pill>
             <h1 className="text-h2 text-primary md:text-h1">Weekly review</h1>
             <p className="max-w-2xl text-body-m text-body">
               Compare your workouts, exercise performance, activity, and goal progress week over week.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 print:hidden">
             <Button
               variant="secondary"
               size="s"
@@ -538,7 +775,7 @@ export default function WeeklyReviewPage() {
             </Button>
             <div className="flex items-center gap-2 rounded-[14px] border-2 border-ink bg-canvas px-4 py-2.5 text-label text-primary">
               <IconCalendar size={18} stroke={2} className="shrink-0 text-body" aria-hidden="true" />
-              <span>{formatWeekRange(displayedWeekStart, displayedWeekEnd)}</span>
+              <span>{formattedRange}</span>
             </div>
             <Button
               variant="secondary"
@@ -549,6 +786,23 @@ export default function WeeklyReviewPage() {
               Next week
               <IconChevronRight size={18} stroke={2} aria-hidden="true" />
             </Button>
+
+            {data &&
+              (data.isPremium ? (
+                <Button variant="premium" size="s" icon={IconPrinter} onClick={() => window.print()}>
+                  Export PDF
+                </Button>
+              ) : (
+                <Button
+                  to={PREMIUM_PAGE.path}
+                  variant="secondary"
+                  size="s"
+                  icon={IconLock}
+                  title="Upgrade to FitFaat Premium to export a PDF coaching summary"
+                >
+                  Export PDF (Premium)
+                </Button>
+              ))}
           </div>
         </div>
 
@@ -580,7 +834,9 @@ export default function WeeklyReviewPage() {
               suggestions={data.suggestions}
               weekStart={displayedWeekStart}
               onRespond={handleRespondToSuggestion}
+              onToggleComplete={handleToggleSuggestionComplete}
               submittingKey={submittingKey}
+              togglingKey={togglingKey}
               actionError={actionError}
             />
           </>

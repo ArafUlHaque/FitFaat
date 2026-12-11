@@ -10,11 +10,16 @@ export function getWeeklyReview(weekStart, { signal } = {}) {
 }
 
 /**
- * Records the user's response ("accepted" or "dismissed") to a weekly suggestion.
+ * Records the user's response ("accepted" or "dismissed") or checklist completion
+ * state on a weekly suggestion.
  */
-export function respondToSuggestion(ruleKey, { weekStart, status }) {
+export function respondToSuggestion(ruleKey, { weekStart, status, completed }) {
+  const body = { weekStart };
+  if (status !== undefined) body.status = status;
+  if (completed !== undefined) body.completed = completed;
+
   return apiRequest(`/weekly-review/suggestions/${encodeURIComponent(ruleKey)}`, {
     method: "PATCH",
-    body: { weekStart, status },
+    body,
   });
 }
