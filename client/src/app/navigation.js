@@ -59,11 +59,16 @@ export const PREMIUM_PAGE = { key: "premium", title: "FitFaat Premium", path: "/
 
 export const ALL_FEATURE_PAGES = FEATURE_GROUPS.flatMap((group) => group.pages.map((page) => ({ ...page, group })));
 
-// Path of a page by its key, so links don't repeat path strings: pathOf("programmes") → "/programmes".
-export function pathOf(key) {
+// A page's entry (with its group) by its key: featurePage("library").title → "Exercise library".
+export function featurePage(key) {
   const page = ALL_FEATURE_PAGES.find((item) => item.key === key);
   if (!page) throw new Error(`Unknown feature page: ${key}`);
-  return page.path;
+  return page;
+}
+
+// Path of a page by its key, so links don't repeat path strings: pathOf("programmes") → "/programmes".
+export function pathOf(key) {
+  return featurePage(key).path;
 }
 
 // The feature header's pills for a group: [{ label, to, colour }].

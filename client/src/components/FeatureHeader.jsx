@@ -21,13 +21,15 @@ import PageContainer from "./PageContainer.jsx";
  *
  * Pages normally get `pages` from app/navigation.js (groupNavPills).
  * On narrow screens the pills move to their own row and scroll sideways.
+ * A page inside a feature can point the back button elsewhere:
+ * back={{ to: "/exercises", label: "All exercises" }}.
  */
-export default function FeatureHeader({ group, page, pages = [], user, onSignOut }) {
+export default function FeatureHeader({ group, page, pages = [], back = { to: "/", label: "Home" }, user, onSignOut }) {
   return (
     <header className="border-b-2 border-ink bg-canvas">
       <PageContainer className="flex flex-wrap items-center gap-x-5 gap-y-3 pt-4 pb-[18px]">
-        <Button to="/" variant="secondary" size="nav" icon={IconArrowLeft}>
-          Home
+        <Button to={back.to} variant="secondary" size="nav" icon={IconArrowLeft}>
+          {back.label}
         </Button>
         {/* Phones: Home and the avatar share the first row, the breadcrumb gets its own. */}
         <nav aria-label="Breadcrumb" className="min-w-0 max-md:order-2 max-md:w-full">

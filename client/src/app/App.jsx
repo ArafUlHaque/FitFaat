@@ -7,18 +7,35 @@ import PublicOnly from "@/features/auth/PublicOnly.jsx";
 import RequireAuth from "@/features/auth/RequireAuth.jsx";
 import SignupPage from "@/features/auth/SignupPage.jsx";
 import { useAuth } from "@/features/auth/useAuth.js";
-import FoodDiaryPage from "@/features/food-diary/FoodDiaryPage.jsx";
+import ExerciseDetailPage from "@/features/exercises/ExerciseDetailPage.jsx";
+import ExerciseLibraryPage from "@/features/exercises/ExerciseLibraryPage.jsx";
 import HubPage from "@/features/hub/HubPage.jsx";
 import LandingPage from "@/features/landing/LandingPage.jsx";
+import MeasurementsPage from "@/features/measurements/MeasurementsPage.jsx";
 import RecipesPage from "@/features/recipes/RecipesPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
 import { ALL_FEATURE_PAGES, PREMIUM_PAGE } from "./navigation.js";
 import NotFoundPage from "./NotFoundPage.jsx";
+import FoodDiaryPage from "@/features/food-diary/FoodDiaryPage.jsx";
+import FinishSummaryPage from "@/features/workouts/FinishSummaryPage.jsx";
+import WorkoutSessionPage from "@/features/workouts/WorkoutSessionPage.jsx";
+import WorkoutsPage from "@/features/workouts/WorkoutsPage.jsx";
+import WeeklyReviewPage from "@/features/weekly-review/WeeklyReviewPage.jsx";
 
 // The component gallery is loaded only in development, so it never ships to users.
 const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : null;
 
-// "/" is the landing page for visitors and the home hub once signed in (DESIGN.md -> App Shell).
+// Feature pages that are built, by their navigation.js key.
+// Members: add your page here; the rest show FeaturePlaceholderPage.
+const BUILT_PAGES = {
+  foodDiary: <FoodDiaryPage />,
+  library: <ExerciseLibraryPage />,
+  workouts: <WorkoutsPage />,
+  weeklyReview: <WeeklyReviewPage />,
+  recipes: <RecipesPage />,
+};
+
+// "/" is the landing page for visitors and the home hub once signed in (DESIGN.md → App Shell).
 function HomeRoute() {
   const { status } = useAuth();
   if (status === "checking") return <PageLoading />;
@@ -38,14 +55,22 @@ export default function App() {
             <Route path="/signup" element={<SignupPage />} />
           </Route>
 
-          {/* Signed-in pages. Members: swap FeaturePlaceholderPage for your page when it's ready. */}
+          {/* Signed-in pages. Members: add your page to BUILT_PAGES when it's ready. */}
           <Route element={<RequireAuth />}>
-            {ALL_FEATURE_PAGES.map((page) => {
-              let element = <FeaturePlaceholderPage page={page} />;
-              if (page.key === "foodDiary") element = <FoodDiaryPage />;
-              if (page.key === "recipes") element = <RecipesPage />;
-              return <Route key={page.key} path={page.path} element={element} />;
-            })}
+            {ALL_FEATURE_PAGES.map((page) => (
+              <Route
+                key={page.key}
+                path={page.path}
+                element={
+                  page.key === "measurements" ? (
+                    <MeasurementsPage page={page} />
+                  ) : (BUILT_PAGES[page.key] ?? <FeaturePlaceholderPage page={page} />)
+                }
+              />
+            ))}
+            <Route path="/exercises/:id" element={<ExerciseDetailPage />} />
+            <Route path="/workouts/:id" element={<WorkoutSessionPage />} />
+            <Route path="/workouts/:id/summary" element={<FinishSummaryPage />} />
             <Route path={PREMIUM_PAGE.path} element={<FeaturePlaceholderPage page={PREMIUM_PAGE} />} />
           </Route>
 

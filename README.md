@@ -11,14 +11,16 @@ and meal plans, and review their progress.
 The Express server is set up with a shared MongoDB Atlas connection,
 sign-up and sign-in, and a health check. The React client has the
 shared design tokens and components, the landing page, login, sign-up,
-and the home hub. Feature pages that aren't built yet show a placeholder.
+the home hub and the exercise library. Feature pages that aren't built
+yet show a placeholder.
 
 Features listed below are planned, not completed.
 
 ## Technology Stack
 
 - Frontend: React, Vite, JavaScript
-- Styling and UI: Tailwind CSS, shadcn/ui, Motion for React
+- Styling: Tailwind CSS, with the team's own components from
+  `DESIGN.md`
 - Backend: Node.js, Express
 - Database: MongoDB, Mongoose
 - Deployment: Render (frontend and backend), MongoDB Atlas (database)
@@ -29,28 +31,25 @@ Features listed below are planned, not completed.
 
 ## Planned Features
 
-- User accounts, profiles, and fitness goals
-- Exercise library
-- Workout logging and history
-- Personalized workout plans
-- Food diary with optional food photos
-- Calorie and macronutrient tracking
-- Recipe nutrition calculator
-- Meal planning
-- Body measurements and progress charts
-- Fitness and nutrition dashboard
+| Module | Member 1 | Member 2 | Member 3 |
+| --- | --- | --- | --- |
+| 1 | Exercise library with favourites (wger API) | AI meal photo nutrition estimate (Gemini API) | Measurements, goals, and progress |
+| 2 | Workout sessions | Recipe nutrition calculator | Activity tracking |
+| 3 | Workout programme generator | Meal scheduling and shopping list | Weekly review and suggestions |
+| 3 | Workout programme adjustment | Habit tracking | Premium packages (SSLCOMMERZ sandbox) |
 
-FitFaat will not request personal profile photos, body photos,
-or progress photos. Photo uploads are intended only for food.
+Sign-up, sign-in, profiles, the food diary, and the dashboard
+support these features but are not counted as features.
 
 See [requirements](docs/requirements/requirements.md) for the detailed
 feature list.
 
 ## Main Directories
 
-- `client/`: React frontend
+- `client/`: React frontend (not created yet)
 - `server/`: Express backend
 - `docs/requirements/`: Feature requirements
+- `docs/api/`: API documentation and Postman collection
 
 ## Project Documents
 
@@ -166,6 +165,36 @@ Training days can be sent as the weekdays the user can train,
 `"trainingDays": ["mon", "wed", "sat"]`, so sessions land on those days.
 Sending only a count, `"daysPerWeek": 3`, keeps each template's own weekdays.
 
+Workout sessions (4.4). A session is saved as you go: Start creates an
+unfinished session, and each typed value or ticked set is saved at once.
+A user can have one unfinished session at a time. Weights are in kg; a
+set can be ticked only with a weight, reps and an effort (`easy`,
+`good` or `hard`). Session responses include `comparison`, the "last
+time" for each exercise. The rules are documented at the top of
+`server/src/modules/workouts/workout.rules.js`.
+
+| Method | Endpoint | Body / query | Auth |
+| --- | --- | --- | --- |
+| GET | `/api/v1/workouts/summary` | `date?` (`YYYY-MM-DD`) | Bearer token |
+| GET | `/api/v1/workouts` | `status?` (`completed` or `in_progress`), `page`, `limit` | Bearer token |
+| POST | `/api/v1/workouts` | `programmeId` + `weekday`, or `name?`; `date?` | Bearer token |
+| GET | `/api/v1/workouts/:id` | None | Bearer token |
+| PATCH | `/api/v1/workouts/:id` | `name?`, `date?`, `durationMinutes?` (after finishing) | Bearer token |
+| DELETE | `/api/v1/workouts/:id` | None | Bearer token |
+| POST | `/api/v1/workouts/:id/finish` | None | Bearer token |
+| POST | `/api/v1/workouts/:id/reopen` | None | Bearer token |
+| POST | `/api/v1/workouts/:id/exercises` | `exerciseId`, `sets?`, `name?` (used only if wger is down) | Bearer token |
+| DELETE | `/api/v1/workouts/:id/exercises/:entryId` | None | Bearer token |
+| POST | `/api/v1/workouts/:id/exercises/:entryId/sets` | `weightKg?`, `reps?`, `effort?` | Bearer token |
+| PATCH | `/api/v1/workouts/:id/exercises/:entryId/sets/:setId` | `weightKg?`, `reps?`, `effort?`, `done?` | Bearer token |
+| DELETE | `/api/v1/workouts/:id/exercises/:entryId/sets/:setId` | None | Bearer token |
+
+A new exercise starts with one set; Add set and the × on a set row add
+and remove sets. The rest timer runs in the browser: it counts from the
+ticked set's `completedAt`, so it survives a page refresh. Its length is
+the one the user picks for that exercise (kept in the browser's
+`localStorage`), else the programme's `plan.restSeconds`, else 90 s.
+
 Never commit real credentials, local environment files, or uploaded
 user images.
 
@@ -235,8 +264,8 @@ so no extra client settings are needed.
 - Every signed-in feature page is listed in `client/src/app/navigation.js`
   (path, group, colour, icon). The hub tiles, the feature header's
   breadcrumb and pills, and the routes all read that list. Until your page
-  is built, its route shows `FeaturePlaceholderPage`; when it's ready, give
-  the route your page component in `client/src/app/App.jsx`.
+  is built, its route shows `FeaturePlaceholderPage`; when it's ready, add
+  your page to `BUILT_PAGES` in `client/src/app/App.jsx`.
 - Read who is signed in with `useAuth()` from
   `client/src/features/auth/useAuth.js`: `{ user, status, signOut }`.
   Routes inside `<RequireAuth>` in `App.jsx` are only for signed-in users.
@@ -250,7 +279,12 @@ Client routes:
 | --- | --- | --- |
 | `/` | Landing page when signed out, home hub when signed in | Everyone |
 | `/login`, `/signup` | Login and sign-up (one step) | Signed-out visitors |
-| `/exercises`, `/workouts`, `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
+| `/exercises` | Exercise library: search and filters, or `?tab=favourites` | Signed-in users |
+| `/exercises/:id` | Exercise detail (wger id) | Signed-in users |
+| `/workouts` | Workouts: this week, today's programme day, past sessions | Signed-in users |
+| `/workouts/:id` | One workout: the live session while unfinished, the saved record once finished | Signed-in users |
+| `/workouts/:id/summary` | Finish summary, compared with last time | Signed-in users |
+| `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
 | `/kit` | Component gallery | Development only |
 
 ## Team Workflow
@@ -279,6 +313,3 @@ Tell the AI to read `AGENTS.md` and the relevant sections of
 
 Each developer remains responsible for understanding, testing,
 and explaining the code they submit.
-
-Automation, advanced repository configuration, and additional
-documentation will be introduced later when needed.

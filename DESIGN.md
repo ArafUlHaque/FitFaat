@@ -25,6 +25,7 @@ File: [FitFaat](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat)
 | Feature screens | Member Features page, one section per member |
 | Exercise library kit and screens (Member 1) | [Style Guide → Exercise library kit](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=62-220), [Member Features → Exercise library](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=63-1003) |
 | Programme generator kit and screens (Member 1) | [Style Guide → Programme generator kit](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=83-180), [Member Features → Programme generator](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=84-798) |
+| Workout sessions kit and screens (Member 1) | [Style Guide → Workout sessions kit](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=226-207), [Member Features → Workout sessions](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=227-2227) |
 | Recipes and Habits kit (Member 2) | [Style Guide → Member 2 kit](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=138-181) |
 | Recipes screens (Member 2) | [Member Features → Recipes](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=140-1564) |
 | Habits screens (Member 2) | [Member Features → Habits](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=141-1892) |
@@ -54,10 +55,19 @@ Rules for working in Figma:
   - Quiz 1 Goal: the question header (progress, step label,
     question).
   - Home hub Populated: the tile groups.
-  - Recipes Editor: the whole page content. The Servings error
-    screen uses it.
+  - Recipes Editor: the whole page content ("Recipe editor /
+    Content"). Seven screens use it: Servings error, New recipe
+    (ingredient rows hidden, empty-table message, Delete hidden,
+    Save at 45% opacity, per-serving values shown as "–"), Cooked
+    weight (toggle on Cooked weight, "g cooked" stepper, "Per 100 g
+    cooked" card), and the Add ingredient, Log a serving and Delete
+    recipe screens, which place a scrim and a dialog over it.
   - Habits Today: the whole page content. The New habit screen
     uses it under a scrim.
+  - Workouts Live session: the whole page content ("Workout session
+    / Content"). The Invalid set values screen uses it, with set 3
+    switched to the Error state, the error banner shown and the Rest
+    Timer Card set to Idle.
 
 ## Colour
 
@@ -215,6 +225,11 @@ already gives depth.
 | Reminder Banner | — | Purple in-app reminder for a habit that is due, with Dismiss. |
 | History Cell | Met, Partly, Missed, Today | One day in a habit's history grid. |
 | Stat Box | — | A small labelled number, such as days met in the last 4 weeks. |
+| Set Row | To do, Done, Error, Saved, Editing | One set in a workout: set number, last time, kg, reps, effort (Easy, Good or Hard) and an action. To do, Done and Error are for the live session; Error blocks ticking the set. Saved and Editing are for a past session, with Last time hidden. |
+| Session Exercise Item | Current, Default, Done | An exercise in the live session's list with its sets done, such as "2 of 3 sets". |
+| Rest Timer Card | Resting, Idle | Ring countdown beside the live session's set table. Resting: the orange ring shows rest left, the next set, and −15 s, +15 s and Skip rest. Idle: the planned rest before a set is ticked. Idle's text isn't linked to the Time and Next properties, so edit it directly. |
+| Session History Header, Session History Row | — | The Past sessions table on the Workouts page: date, workout, exercises, time, volume and View. Turn on Edited when sets were changed after finishing. |
+| Comparison Header, Comparison Row | Up, Down, New | One exercise on the finish summary compared with the last session of the same workout. |
 
 Icons are [Tabler Icons](https://tabler.io/icons), outline style,
 2px stroke, in the `Icon/*` components. In code, use the same icon
@@ -274,6 +289,44 @@ These were agreed for the first client release. Update Figma to match.
   feature sets one yet.
 - **Hub on phones**: one column of Today cards and tiles (two columns of
   tiles on tablets). There is no mobile hub in Figma yet.
+- **Exercise library** (`/exercises`, `/exercises/:id`):
+  - A loading state shows grey placeholder cards. It isn't in Figma yet.
+  - More than 20 results get Previous and Next buttons with "Page 2 of
+    10" below the grid.
+  - Clear filters removes the muscle and equipment chips. The No results
+    button clears the search as well ("Clear search and filters").
+  - The Heart Toggle's label stays "Save {exercise} to favourites", and
+    `aria-pressed` says whether it is saved.
+  - On the detail page, the save button reads "Add to favourites" until
+    the exercise is saved. The "Example data" pill is left out because the
+    data is real, and the wger credit line is shown because the CC BY-SA
+    licence requires it.
+  - On phones the cards are one column, the filters stack and the
+    detail page puts the media above the text.
+- **Workouts** (`/workouts`, `/workouts/:id`, `/workouts/:id/summary`):
+  - Added because a session can't work without them, but not designed
+    in Figma yet: an Add exercise dialog (search the library, then
+    Add), a Remove exercise link under the set table, an × at the end
+    of each set row to remove that set, and loading placeholders.
+    Discard, Remove exercise and removing a ticked set ask for
+    confirmation with the browser's own confirm box.
+  - A new exercise starts with one set, not the plan's number of sets.
+  - The live header has no elapsed-time chip; the time is still
+    recorded when the workout is finished.
+  - The idle Rest Timer Card has a "Rest between sets" picker
+    (30 s to 5 min) under the ring. The pick is remembered for that
+    exercise.
+  - The workout name in the live header can be edited in place, and
+    the date chip opens the browser's date picker.
+  - With no unfinished workout and no programme day today, the orange
+    card offers "Start empty workout". An unfinished workout shows a
+    "Resume" card instead of today's programme day.
+  - Past session: Edit sets shows the pencils and a "Workout details"
+    form (name, date, time in minutes); not-done sets read "Not done".
+  - The finish summary says "This is your first {name}" and "First
+    time" when there's no earlier session of the same name.
+  - On phones the three live-session columns stack, and the set and
+    comparison tables scroll sideways.
 
 ## Screen Rules
 
@@ -330,5 +383,16 @@ before building the matching code.
   They use plain white tiles until the team assigns colours. The
   Habits nav pill uses the default lime Selected state for now.
 - The selected Nav Pill is lime on every page except Recipes, which
-  overrides it to yellow. Programmes still shows lime instead of
-  purple. Make the Nav Pill follow the feature colour everywhere.
+  overrides it to yellow and Workouts, which overrides it to orange.
+  Programmes still shows lime instead of purple. Make the Nav Pill
+  follow the feature colour everywhere.
+- Recipes has no loading state. The "Log a serving" dialog is not
+  linked to a food diary screen, because that screen is not
+  designed yet; its Log button returns to the editor. The Recipes
+  dialogs reuse the Habits dialog frame (`New habit dialog`) and the
+  Playful Input and Choice Chip components; the "You'll add" card
+  in Log a serving is built from a frame and Macro Line instances,
+  not a component.
+- Workout sessions has no loading state, Add exercise pop-up,
+  Discard confirmation or rest-finished state in Figma yet. The
+  Activity pill and Add exercise are not linked in the prototype.

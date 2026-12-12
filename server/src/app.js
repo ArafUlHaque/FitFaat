@@ -7,9 +7,17 @@ import authRoutes from "./modules/auth/auth.routes.js";
 import exerciseRoutes from "./modules/exercises/exercise.routes.js";
 import favouriteRoutes from "./modules/favourites/favourite.routes.js";
 import programmeRoutes from "./modules/programmes/programme.routes.js";
+import workoutRoutes from "./modules/workouts/workout.routes.js";
 import recipeRoutes from "./modules/recipes/recipe.routes.js";
 import habitRoutes from "./modules/habits/habit.routes.js";
 import diaryRoutes from "./modules/diary/diary.routes.js";
+import measurementRoutes from "./modules/measurements/measurement.routes.js";
+import goalRoutes from "./modules/goals/goal.routes.js";
+import packageRoutes from "./modules/packages/package.routes.js";
+import paymentRoutes from "./modules/payments/payment.routes.js";
+import subscriptionRoutes from "./modules/subscriptions/subscription.routes.js";
+import weeklyReviewRoutes from "./modules/weekly-review/weeklyReview.routes.js";
+
 const app = express();
 
 app.use(cors({ origin: env.clientOrigin }));
@@ -27,9 +35,28 @@ app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/exercises", exerciseRoutes); // Member 1: 4.1 Exercise library
 app.use("/api/v1/favourites", favouriteRoutes); // Member 1: 4.1 Favourites
 app.use("/api/v1/programmes", programmeRoutes); // Member 1: 4.7 Programme generator
+app.use("/api/v1/workouts", workoutRoutes); // Member 1: 4.4 Workout sessions
 app.use("/api/v1/recipes", recipeRoutes); // Member 2: 4.5 Recipe nutrition calculator
 app.use("/api/v1/habits", habitRoutes); // Member 2: 4.10 Habit tracking
 app.use("/api/v1/diary", diaryRoutes); // Member 2: 4.2 AI meal photo estimate & food diary
+
+// Feature 1: Body Measurements, Personal Goals, and Progress Charts (Member 3: 4.3)
+app.use("/api/v1/measurements", measurementRoutes);
+app.use("/api/measurements", measurementRoutes);
+app.use("/api/v1/goals", goalRoutes);
+app.use("/api/goals", goalRoutes);
+
+// Feature 2: Premium Packages, Internal Sandbox Payments & Subscriptions (Member 3: 4.12)
+app.use("/api/v1/packages", packageRoutes);
+app.use("/api/packages", packageRoutes);
+app.use("/api/v1/payments", paymentRoutes);
+app.use("/api/payments", paymentRoutes);
+app.use("/api/v1/subscriptions", subscriptionRoutes);
+app.use("/api/subscriptions", subscriptionRoutes);
+
+// Feature 4.11: Weekly Review and Suggestions (Member 3)
+app.use("/api/v1/weekly-review", weeklyReviewRoutes);
+
 app.use(notFound);
 app.use(errorHandler);
 
