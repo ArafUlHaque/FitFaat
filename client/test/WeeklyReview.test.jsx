@@ -4,11 +4,11 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import WeeklyReviewPage from "./WeeklyReviewPage.jsx";
-import { addDaysISO, currentWeekMondayISO } from "./weeklyReviewFormat.js";
-import { getWeeklyReview, respondToSuggestion } from "@/services/weeklyReviewService.js";
+import WeeklyReviewPage from "@/features/weekly-review/WeeklyReviewPage.jsx";
+import { addDaysISO, currentWeekMondayISO } from "@/features/weekly-review/weeklyReviewFormat.js";
+import { getWeeklyReview, respondToSuggestion } from "@/features/weekly-review/weeklyReviewService.js";
 
-vi.mock("@/services/weeklyReviewService.js", () => ({
+vi.mock("@/features/weekly-review/weeklyReviewService.js", () => ({
   getWeeklyReview: vi.fn(),
   respondToSuggestion: vi.fn(),
 }));

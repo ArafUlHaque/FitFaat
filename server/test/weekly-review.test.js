@@ -4,15 +4,15 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import request from "supertest";
 
-import app from "../../app.js";
-import { env } from "../../config/env.js";
-import { User } from "../users/user.model.js";
-import { Subscription } from "../subscriptions/subscription.model.js";
-import { WorkoutSession } from "../workouts/workout.model.js";
-import { Programme } from "../programmes/programme.model.js";
-import { MeasurementLog } from "../measurements/measurement.model.js";
-import { FitnessGoal } from "../goals/goal.model.js";
-import { WeeklySuggestionResponse } from "./weeklySuggestionResponse.model.js";
+import app from "../src/app.js";
+import { env } from "../src/config/env.js";
+import { User } from "../src/modules/users/user.model.js";
+import { Subscription } from "../src/modules/subscriptions/subscription.model.js";
+import { WorkoutSession } from "../src/modules/workouts/workout.model.js";
+import { Programme } from "../src/modules/programmes/programme.model.js";
+import { MeasurementLog } from "../src/modules/measurements/measurement.model.js";
+import { FitnessGoal } from "../src/modules/goals/goal.model.js";
+import { WeeklySuggestionResponse } from "../src/modules/weekly-review/weeklySuggestionResponse.model.js";
 
 // Helper to build a chainable Mongoose-like query mock (.sort().lean())
 function mockQuery(result) {

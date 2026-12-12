@@ -23,7 +23,7 @@ import Skeleton from "@/components/Skeleton.jsx";
 import { featurePage, groupNavPills, pathOf, PREMIUM_PAGE } from "@/app/navigation.js";
 import { useAuth } from "@/features/auth/useAuth.js";
 import { useApiData } from "@/hooks/useApiData.js";
-import { getWeeklyReview, respondToSuggestion } from "@/services/weeklyReviewService.js";
+import { getWeeklyReview, respondToSuggestion } from "./weeklyReviewService.js";
 import {
   addDaysISO,
   currentWeekMondayISO,

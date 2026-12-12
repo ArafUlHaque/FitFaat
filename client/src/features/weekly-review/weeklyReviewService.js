@@ -1,4 +1,4 @@
-import { apiRequest } from "./api.js";
+import { apiRequest } from "@/services/api.js";
 
 /**
  * Fetches the weekly review summary, 4-pillar comparison, and suggestions.
