@@ -12,6 +12,7 @@ import ExerciseLibraryPage from "@/features/exercises/ExerciseLibraryPage.jsx";
 import HubPage from "@/features/hub/HubPage.jsx";
 import LandingPage from "@/features/landing/LandingPage.jsx";
 import MeasurementsPage from "@/features/measurements/MeasurementsPage.jsx";
+import RecipesPage from "@/features/recipes/RecipesPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
 import { ALL_FEATURE_PAGES, PREMIUM_PAGE } from "./navigation.js";
 import NotFoundPage from "./NotFoundPage.jsx";
@@ -31,6 +32,7 @@ const BUILT_PAGES = {
   library: <ExerciseLibraryPage />,
   workouts: <WorkoutsPage />,
   weeklyReview: <WeeklyReviewPage />,
+  recipes: <RecipesPage />,
 };
 
 // "/" is the landing page for visitors and the home hub once signed in (DESIGN.md → App Shell).

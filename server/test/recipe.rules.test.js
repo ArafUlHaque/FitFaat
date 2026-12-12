@@ -1,105 +1,72 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildHabitHistory,
-  getDayStatus,
-  getDueReminders,
-  isValidISODate,
-  toHabitSummary,
-} from "../src/modules/habits/habit.rules.js";
-import {
-  validateHabit,
-  validateHabitPatch,
-  validateHabitProgress,
-  validateHistoryQuery,
-} from "../src/modules/habits/habit.validation.js";
+  calculateDiaryPortion,
+  calculatePerPortion,
+  calculateRecipeTotals,
+  resolveIngredientNutrition,
+} from "../src/modules/recipes/recipe.rules.js";
+import { validateRecipe, validateRecipeLog } from "../src/modules/recipes/recipe.validation.js";
 
-test("isValidISODate rejects impossible calendar dates", () => {
-  assert.equal(isValidISODate("2026-11-16"), true);
-  assert.equal(isValidISODate("2026-13-45"), false);
-  assert.equal(isValidISODate("2026-02-29"), false);
-  assert.equal(isValidISODate("not-a-date"), false);
+test("resolveIngredientNutrition supports both direct totals and per-100g rates", () => {
+  const fromPer100 = resolveIngredientNutrition({
+    name: "Oats",
+    grams: 50,
+    caloriesPer100g: 380,
+    proteinPer100g: 13,
+    carbsPer100g: 66,
+    fatPer100g: 7,
+  });
+  assert.equal(fromPer100.calories, 190);
+  assert.equal(fromPer100.proteinGrams, 6.5);
 });
 
-test("getDayStatus maps progress to to_do, in_progress, and complete", () => {
-  assert.equal(getDayStatus(0, 2500), "to_do");
-  assert.equal(getDayStatus(1500, 2500), "in_progress");
-  assert.equal(getDayStatus(2500, 2500), "complete");
-  assert.equal(getDayStatus(3000, 2500), "complete");
-});
+test("calculatePerPortion and calculateDiaryPortion compute servings and cooked_weight accurately", () => {
+  const totals = calculateRecipeTotals([
+    { name: "Beef", grams: 400, calories: 800, proteinGrams: 100, carbsGrams: 0, fatGrams: 40 },
+  ]);
 
-test("repeatDays marks off-days as not_scheduled and calculates completionRate on scheduled days only", () => {
-  const habit = {
-    id: "h1",
-    name: "Gym",
-    goalType: "completion",
-    targetValue: 1,
-    unit: "session",
-    repeatDays: ["mon", "wed", "fri"],
-    reminderEnabled: true,
-    reminderTime: "09:00",
-    logs: [
-      { date: "2026-11-16", value: 1 }, // Monday
-      { date: "2026-11-18", value: 1 }, // Wednesday
-      { date: "2026-11-20", value: 1 }, // Friday
-    ],
-  };
+  const per100Cooked = calculatePerPortion(totals, {
+    splitMode: "cooked_weight",
+    cookedWeightGrams: 320,
+  });
+  assert.equal(per100Cooked.basis, "per 100g cooked");
+  assert.equal(per100Cooked.calories, 250);
 
-  // Tuesday 2026-11-17 is not scheduled
-  const tuesday = toHabitSummary(habit, "2026-11-17");
-  assert.equal(tuesday.today.scheduled, false);
-  assert.equal(tuesday.today.status, "not_scheduled");
-  assert.equal(tuesday.today.reminderDue, false);
-
-  // Over 7 days (Mon Nov 16 .. Sun Nov 22), 3 scheduled days were all met = 100%
-  const history = buildHabitHistory(habit, "2026-11-22", 7);
-  assert.equal(history.scheduledDays, 3);
-  assert.equal(history.daysMet, 3);
-  assert.equal(history.completionRate, 100);
-});
-
-test("getDueReminders filters by time, dismissed status, and scheduled day", () => {
-  const habits = [
+  const diarySnapshot = calculateDiaryPortion(
     {
-      id: "h1",
-      name: "Mobility session",
-      goalType: "completion",
-      targetValue: 1,
-      unit: "session",
-      repeatDays: ["mon", "wed", "fri"],
-      reminderEnabled: true,
-      reminderTime: "18:00",
-      dismissedReminderDate: null,
-      logs: [],
+      splitMode: "cooked_weight",
+      cookedWeightGrams: 320,
+      ingredients: [
+        { name: "Beef", grams: 400, calories: 800, proteinGrams: 100, carbsGrams: 0, fatGrams: 40 },
+      ],
     },
-  ];
-  // Monday 2026-11-16 before 18:00 -> not due yet
-  assert.equal(getDueReminders(habits, "2026-11-16", "12:00").length, 0);
-  // Monday 2026-11-16 at 18:00 -> due
-  const due = getDueReminders(habits, "2026-11-16", "18:00");
-  assert.equal(due.length, 1);
-  assert.equal(due[0].label, "Reminder · Mobility session at 18:00");
-  // Tuesday 2026-11-17 -> off day, never due
-  assert.equal(getDueReminders(habits, "2026-11-17", "20:00").length, 0);
+    160,
+  );
+  assert.equal(diarySnapshot.portionUnit, "g");
+  assert.equal(diarySnapshot.calories, 400);
+  assert.equal(diarySnapshot.proteinGrams, 50);
 });
 
-test("validateHabit and validateHabitPatch reject bad types and preserve omitted fields", () => {
-  assert.ok(validateHabit({ name: "Mobility", goalType: "completion", targetValue: -5 }).errors.targetValue);
-  assert.ok(validateHabit({ name: "Mobility", reminderEnabled: "false" }).errors.reminderEnabled);
+test("validateRecipe and validateRecipeLog reject invalid servings, weights, and log amounts", () => {
+  assert.ok(
+    validateRecipe({
+      name: "Dal",
+      splitMode: "servings",
+      servings: 0,
+      ingredients: [{ name: "Masoor dal", grams: 100, calories: 350 }],
+    }).errors.servings,
+  );
 
-  const existing = {
-    name: "Water",
-    goalType: "measurable",
-    targetValue: 2500,
-    unit: "ml",
-    repeatDays: ["mon", "fri"],
-    reminderEnabled: true,
-    reminderTime: "09:00",
-  };
-  const { errors, value } = validateHabitPatch({ targetValue: 3000 }, existing);
-  assert.deepEqual(errors, {});
-  assert.deepEqual(value, { targetValue: 3000 });
+  assert.ok(
+    validateRecipe({
+      name: "Dal",
+      splitMode: "cooked_weight",
+      cookedWeightGrams: -10,
+      ingredients: [{ name: "Masoor dal", grams: 100, calories: 350 }],
+    }).errors.cookedWeightGrams,
+  );
 
-  assert.ok(validateHabitProgress({ date: "2026-13-45", value: 1 }).errors.date);
-  assert.ok(validateHistoryQuery({ time: "25:99" }).errors.time);
+  assert.ok(validateRecipeLog({ mealType: "dinner" }, "cooked_weight").errors.amount);
+  assert.equal(validateRecipeLog({ mealType: "dinner" }, "servings").value.amount, 1);
 });
