@@ -1,4 +1,5 @@
 import { EQUIPMENT, GOALS, LEVELS, WEEKDAYS } from "./programme.constants.js";
+import { EXERCISE_OPTIONS } from "./templates.data.js";
 
 /*
  * Programme generator rules (requirement 4.7)
@@ -227,7 +228,7 @@ export function explainMatch(template, answers, usedEquipment, schedule) {
 const NO_FIT_REASONS = {
   goal: (n, a) => `${n} not designed to ${GOALS[a.goal]}`,
   experience: (n, a) => `${n} not suited to ${LEVELS[a.experience]} lifters`,
-  days: (n, a) => `${n} more than ${a.daysPerWeek} training days a week`,
+  days: (n, a) => `${n} more than ${a.daysPerWeek} training ${a.daysPerWeek === 1 ? "day" : "days"} a week`,
   time: (n, a) => `${n} sessions longer than ${a.sessionMinutes} minutes`,
   equipment: (n) => `${n} equipment you don't have`,
 };
@@ -315,6 +316,30 @@ export function toTemplateSummary(template) {
       weekday: d.weekday,
       title: d.title,
       exerciseCount: d.slots.length,
+    })),
+  };
+}
+
+// Swap options for an exercise in a saved programme (saved exercises don't store them):
+// the other exercises for the same movement pattern that the user's equipment allows.
+// An exercise the user added by hand has no pattern, so it has no swap options.
+export function alternativesFor(exercise, equipment) {
+  const options = EXERCISE_OPTIONS[exercise.pattern] ?? [];
+  const canUse = canUseWith(new Set(equipment));
+  return options
+    .filter((o) => o.exerciseId !== exercise.exerciseId && canUse(o))
+    .map((o) => ({ exerciseId: o.exerciseId, name: o.name }));
+}
+
+// A saved programme as JSON, with swap options on each exercise, for editing.
+export function withAlternatives(programme) {
+  const json = programme.toJSON();
+  const equipment = json.answers?.equipment ?? []; // a custom programme has no answers
+  return {
+    ...json,
+    schedule: json.schedule.map((day) => ({
+      ...day,
+      exercises: day.exercises.map((e) => ({ ...e, alternatives: alternativesFor(e, equipment) })),
     })),
   };
 }

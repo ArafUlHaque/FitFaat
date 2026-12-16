@@ -2,7 +2,13 @@ import mongoose from "mongoose";
 import { cleanJSON } from "../../utils/cleanJSON.js";
 import { WEEKDAYS } from "./programme.constants.js";
 
-// Collection: "programmes". A programme the user generated, reviewed and saved.
+// Collection: "programmes". A programme the user generated from the quiz, reviewed and
+// saved, or one they built themselves from scratch ("custom").
+
+// Only a generated programme has a template and quiz answers.
+function isGenerated() {
+  return this.source !== "custom";
+}
 
 const exerciseSchema = new mongoose.Schema(
   {
@@ -29,23 +35,28 @@ const programmeSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     name: { type: String, required: true, trim: true, maxlength: 60 },
-    templateKey: { type: String, required: true },
-    // The quiz answers the programme was generated from.
+    // "generated": from the quiz and a template. "custom": built by the user, any days.
+    source: { type: String, enum: ["generated", "custom"], default: "generated" },
+    templateKey: { type: String, required: isGenerated },
+    // The quiz answers the programme was generated from (a custom programme has none).
     answers: {
-      goal: { type: String, required: true },
-      experience: { type: String, required: true },
-      equipment: { type: [String], default: [] },
-      daysPerWeek: { type: Number, required: true },
+      goal: { type: String, required: isGenerated },
+      experience: { type: String, required: isGenerated },
+      equipment: { type: [String], default: undefined },
+      daysPerWeek: { type: Number, required: isGenerated },
       // The weekdays the user can train, if they chose them (e.g. ["sat", "sun"]).
       // Left out when they only gave daysPerWeek.
       trainingDays: { type: [{ type: String, enum: WEEKDAYS }], default: undefined },
-      sessionMinutes: { type: Number, required: true },
+      sessionMinutes: { type: Number, required: isGenerated },
     },
     schedule: { type: [daySchema], required: true },
+    // When the user last chose this programme for Workouts. The programme with the
+    // newest date is their current one (saving a new programme makes it current).
+    activatedAt: { type: Date, default: Date.now },
   },
   { timestamps: true, toJSON: cleanJSON },
 );
 
-programmeSchema.index({ user: 1, createdAt: -1 });
+programmeSchema.index({ user: 1, activatedAt: -1, createdAt: -1 });
 
 export const Programme = mongoose.model("Programme", programmeSchema);

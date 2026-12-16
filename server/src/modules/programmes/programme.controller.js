@@ -1,8 +1,13 @@
 import { ApiError } from "../../utils/ApiError.js";
 import { failIfInvalid } from "../../utils/validation.js";
 import { Programme } from "./programme.model.js";
-import { generateProgrammes, toTemplateSummary } from "./programme.rules.js";
-import { validateAnswers, validateProgramme, validateRename } from "./programme.validation.js";
+import { generateProgrammes, toTemplateSummary, withAlternatives } from "./programme.rules.js";
+import {
+  validateAnswers,
+  validateCustomProgramme,
+  validateProgramme,
+  validateProgrammeUpdate,
+} from "./programme.validation.js";
 import { ProgrammeTemplate } from "./programmeTemplate.model.js";
 
 async function loadTemplates() {
@@ -51,9 +56,28 @@ export async function createProgramme(req, res) {
   res.status(201).json({ success: true, data: { programme } });
 }
 
-// GET /api/v1/programmes   (my saved programmes, newest first)
+// POST /api/v1/programmes/custom   body: { name, schedule }
+// A programme the user built from scratch: no quiz or template. Like a generated one,
+// it becomes the current programme (activatedAt defaults to now).
+export async function createCustomProgramme(req, res) {
+  const { errors, value } = validateCustomProgramme(req.body);
+  failIfInvalid(errors);
+
+  const programme = await Programme.create({
+    user: req.userId,
+    source: "custom",
+    name: value.name,
+    schedule: value.schedule,
+  });
+  res.status(201).json({ success: true, data: { programme } });
+}
+
+// GET /api/v1/programmes   (my saved programmes, the current one first)
+// The current programme is the one chosen most recently; Workouts and the home page
+// use the first one in this list. Programmes saved before activatedAt existed have
+// none, so they come after any chosen one, newest first.
 export async function listProgrammes(req, res) {
-  const programmes = await Programme.find({ user: req.userId }).sort({ createdAt: -1 });
+  const programmes = await Programme.find({ user: req.userId }).sort({ activatedAt: -1, createdAt: -1 });
   res.json({ success: true, data: { programmes } });
 }
 
@@ -66,19 +90,30 @@ async function findOwnProgramme(req) {
   return programme;
 }
 
-// GET /api/v1/programmes/:id
+// GET /api/v1/programmes/:id   (each exercise comes with its swap options)
 export async function getProgramme(req, res) {
   const programme = await findOwnProgramme(req);
-  res.json({ success: true, data: { programme } });
+  res.json({ success: true, data: { programme: withAlternatives(programme) } });
 }
 
-// PATCH /api/v1/programmes/:id   body: { name }
-export async function renameProgramme(req, res) {
-  const { errors, value } = validateRename(req.body);
+// PATCH /api/v1/programmes/:id   body: { name?, schedule? }
+// Edits the saved programme. Workouts already logged keep their own copy of the
+// exercises, so they don't change (requirement 4.4).
+export async function updateProgramme(req, res) {
+  const programme = await findOwnProgramme(req);
+  const { errors, value } = validateProgrammeUpdate(req.body, programme.toObject().answers ?? {});
   failIfInvalid(errors);
 
+  if (value.name !== undefined) programme.name = value.name;
+  if (value.schedule !== undefined) programme.schedule = value.schedule;
+  await programme.save();
+  res.json({ success: true, data: { programme: withAlternatives(programme) } });
+}
+
+// POST /api/v1/programmes/:id/activate   (make it the current programme for Workouts)
+export async function activateProgramme(req, res) {
   const programme = await findOwnProgramme(req);
-  programme.name = value.name;
+  programme.activatedAt = new Date();
   await programme.save();
   res.json({ success: true, data: { programme } });
 }

@@ -10,30 +10,45 @@ import Skeleton from "@/components/Skeleton.jsx";
 import { featurePage, groupNavPills, pathOf } from "@/app/navigation.js";
 import { useAuth } from "@/features/auth/useAuth.js";
 import { todaysWorkout } from "@/features/hub/hubSummary.js";
+import { dayMinutes } from "@/features/programmes/programmeFormat.js";
 import { useApiData } from "@/hooks/useApiData.js";
 import { Card, StatCard } from "./WorkoutParts.jsx";
+import YourProgramme from "./YourProgramme.jsx";
 import { formatDate, formatKg, formatMinutes, plural, todayISO } from "./workoutFormat.js";
-import { getWeekSummary, listProgrammes, listSessions, startSession } from "./workoutService.js";
+import { openWorkoutMessage, startProgrammeDay } from "./startProgrammeDay.js";
+import { deleteSession, getSession, getWeekSummary, listProgrammes, listSessions, startSession } from "./workoutService.js";
 
 const WORKOUTS = featurePage("workouts");
 const sessionPath = (id) => `${WORKOUTS.path}/${id}`;
 
-// Starts a workout and opens it. If one is already open, the server says which, so go there.
+// Starts a workout and opens it. Only one workout can be open at a time:
+//   - a programme day replaces an open workout that is still empty, so its exercises
+//     always appear; one with exercises is kept, and the error offers Resume;
+//   - an empty workout goes to the open one instead.
+// error = { message, open?: { id, name } }
 function useStartWorkout() {
   const navigate = useNavigate();
-  const [starting, setStarting] = useState(null); // "programme" | "empty"
+  const [starting, setStarting] = useState(null); // "programme" | "empty" | "day:mon"
   const [error, setError] = useState(null);
 
   async function start(kind, body) {
     setStarting(kind);
     setError(null);
     try {
-      const { session } = await startSession({ date: todayISO(), ...body });
+      const request = { date: todayISO(), ...body };
+      const { session } = body.programmeId
+        ? await startProgrammeDay(request, { startSession, getSession, deleteSession })
+        : await startSession(request);
       navigate(sessionPath(session.id));
     } catch (startError) {
-      if (startError.details?.sessionId) return navigate(sessionPath(startError.details.sessionId));
-      setError(startError.message);
       setStarting(null);
+      if (startError.openSession) {
+        setError({ message: openWorkoutMessage(startError.openSession.name), open: startError.openSession });
+        window.scrollTo(0, 0); // the message is at the top; the button may have been further down
+        return;
+      }
+      if (startError.details?.sessionId) return navigate(sessionPath(startError.details.sessionId));
+      setError({ message: startError.message });
     }
   }
   return { start, starting, error };
@@ -64,7 +79,7 @@ function TodayCard({ open, today, starter }) {
         <p className="text-label text-orange-ink">Today · from your programme</p>
         <h2 className="text-h2 text-primary">{day.title}</h2>
         <p className="text-body-m text-body">
-          {plural(day.exercises.length, "exercise")} · about {programme.answers.sessionMinutes} min · {names}
+          {plural(day.exercises.length, "exercise")} · about {dayMinutes(programme, day)} min · {names}
         </p>
         <div className="mt-1 flex flex-wrap gap-3">
           <Button
@@ -128,7 +143,7 @@ function FirstWorkout({ today, starter }) {
           {starting === "empty" ? "Starting…" : "Start empty workout"}
         </Button>
       </div>
-      {!programmeDay && (
+      {today?.kind === "none" && (
         <Link to={pathOf("programmes")} className="text-button-s text-primary underline underline-offset-2">
           Or build a programme first
         </Link>
@@ -201,7 +216,8 @@ function PastSessionsTable({ list, page, setPage }) {
  * Workouts home at /workouts (Figma 227:2228; Empty 227:2229).
  * Three requests load side by side, so a failing one doesn't blank the page:
  * this week's totals (and any unfinished workout), the past sessions, and the
- * saved programmes for "Today · from your programme".
+ * saved programmes for "Today · from your programme" and "Your programme"
+ * (the current programme's week; any day can be started).
  */
 export default function WorkoutsPage() {
   const { user, signOut } = useAuth();
@@ -239,7 +255,19 @@ export default function WorkoutsPage() {
           <p className="text-body-m text-body">Log your sessions and see how you're getting stronger.</p>
         </div>
 
-        {starter.error && <AlertBanner>{starter.error}</AlertBanner>}
+        {starter.error && (
+          <AlertBanner
+            action={
+              starter.error.open && (
+                <Button size="s" variant="secondary" to={sessionPath(starter.error.open.id)}>
+                  Resume {starter.error.open.name}
+                </Button>
+              )
+            }
+          >
+            {starter.error.message}
+          </AlertBanner>
+        )}
         {loadError && (
           <AlertBanner
             action={
@@ -276,6 +304,8 @@ export default function WorkoutsPage() {
             </div>
           )
         )}
+
+        {!isLoading && programmes.data?.length > 0 && <YourProgramme programmes={programmes} starter={starter} />}
 
         {!isNew && (
           <section aria-labelledby="past-sessions" className="flex flex-col gap-4">

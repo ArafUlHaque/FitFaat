@@ -71,7 +71,7 @@ function validateExercise(exercise, path, errors) {
   if (!isWholeNumber(sets, 1, 10)) errors[`${path}.sets`] = "sets must be a whole number from 1 to 10";
   if (!isText(reps, 1, 20)) errors[`${path}.reps`] = 'reps is required, e.g. "8-10" or "30s"';
   if (!isWholeNumber(restSeconds, 0, 600)) errors[`${path}.restSeconds`] = "restSeconds must be from 0 to 600";
-  if (pattern !== undefined && !isText(pattern, 1, 30)) errors[`${path}.pattern`] = "pattern must be short text";
+  if (pattern != null && !isText(pattern, 1, 30)) errors[`${path}.pattern`] = "pattern must be short text";
 
   return {
     pattern: trimText(pattern),
@@ -81,6 +81,48 @@ function validateExercise(exercise, path, errors) {
     reps: trimText(reps),
     restSeconds,
   };
+}
+
+// The weekly schedule, used when saving a new programme and when editing one.
+// `answers` are the programme's validated answers: the days must fit them.
+// Adds any problems to `errors` and returns the cleaned days, Monday first.
+function validateSchedule(input, answers, errors) {
+  const schedule = [];
+  if (!Array.isArray(input) || input.length < 1 || input.length > 7) {
+    errors.schedule = "schedule must be a list of 1 to 7 training days";
+    return schedule;
+  }
+  if (answers.daysPerWeek && input.length > answers.daysPerWeek) {
+    errors.schedule = `schedule has ${input.length} days but answers.daysPerWeek is ${answers.daysPerWeek}`;
+  }
+  const allowedDays = answers.trainingDays?.length ? answers.trainingDays : WEEKDAYS;
+  const seen = new Set();
+  input.forEach((day, i) => {
+    const path = `schedule[${i}]`;
+    if (!day || typeof day !== "object") {
+      errors[path] = "Each day must be an object";
+      return;
+    }
+    if (!WEEKDAYS.includes(day.weekday)) errors[`${path}.weekday`] = `weekday must be one of: ${WEEKDAYS.join(", ")}`;
+    else if (!allowedDays.includes(day.weekday)) {
+      errors[`${path}.weekday`] = `${day.weekday} is not one of your training days (${allowedDays.join(", ")})`;
+    } else if (seen.has(day.weekday)) errors[`${path}.weekday`] = `${day.weekday} is used more than once`;
+    seen.add(day.weekday);
+
+    if (!isText(day.title, 1, 40)) errors[`${path}.title`] = "title is required (up to 40 characters)";
+
+    if (!Array.isArray(day.exercises) || day.exercises.length < 1 || day.exercises.length > 12) {
+      errors[`${path}.exercises`] = "exercises must be a list of 1 to 12 exercises";
+      return;
+    }
+    schedule.push({
+      weekday: day.weekday,
+      title: trimText(day.title),
+      exercises: day.exercises.map((ex, j) => validateExercise(ex, `${path}.exercises[${j}]`, errors)),
+    });
+  });
+  // Keep the days in calendar order, Monday first.
+  return schedule.sort((a, b) => WEEKDAYS.indexOf(a.weekday) - WEEKDAYS.indexOf(b.weekday));
 }
 
 // Body of POST /api/v1/programmes (the user may have edited the proposal).
@@ -93,42 +135,7 @@ export function validateProgramme(body = {}) {
   const answers = validateAnswers(body.answers || {});
   for (const [field, message] of Object.entries(answers.errors)) errors[`answers.${field}`] = message;
 
-  const schedule = [];
-  if (!Array.isArray(body.schedule) || body.schedule.length < 1 || body.schedule.length > 7) {
-    errors.schedule = "schedule must be a list of 1 to 7 training days";
-  } else {
-    if (answers.value.daysPerWeek && body.schedule.length > answers.value.daysPerWeek) {
-      errors.schedule = `schedule has ${body.schedule.length} days but answers.daysPerWeek is ${answers.value.daysPerWeek}`;
-    }
-    const seen = new Set();
-    body.schedule.forEach((day, i) => {
-      const path = `schedule[${i}]`;
-      if (!day || typeof day !== "object") {
-        errors[path] = "Each day must be an object";
-        return;
-      }
-      const allowedDays = answers.value.trainingDays || WEEKDAYS;
-      if (!WEEKDAYS.includes(day.weekday)) errors[`${path}.weekday`] = `weekday must be one of: ${WEEKDAYS.join(", ")}`;
-      else if (!allowedDays.includes(day.weekday)) {
-        errors[`${path}.weekday`] = `${day.weekday} is not one of your training days (${allowedDays.join(", ")})`;
-      } else if (seen.has(day.weekday)) errors[`${path}.weekday`] = `${day.weekday} is used more than once`;
-      seen.add(day.weekday);
-
-      if (!isText(day.title, 1, 40)) errors[`${path}.title`] = "title is required (up to 40 characters)";
-
-      if (!Array.isArray(day.exercises) || day.exercises.length < 1 || day.exercises.length > 12) {
-        errors[`${path}.exercises`] = "exercises must be a list of 1 to 12 exercises";
-        return;
-      }
-      schedule.push({
-        weekday: day.weekday,
-        title: trimText(day.title),
-        exercises: day.exercises.map((ex, j) => validateExercise(ex, `${path}.exercises[${j}]`, errors)),
-      });
-    });
-    // Keep the days in calendar order, Monday first.
-    schedule.sort((a, b) => WEEKDAYS.indexOf(a.weekday) - WEEKDAYS.indexOf(b.weekday));
-  }
+  const schedule = validateSchedule(body.schedule, answers.value, errors);
 
   return {
     errors,
@@ -141,9 +148,31 @@ export function validateProgramme(body = {}) {
   };
 }
 
-// Body of PATCH /api/v1/programmes/:id
-export function validateRename(body = {}) {
+// Body of POST /api/v1/programmes/custom: { name, schedule }. A programme the user
+// builds themselves has no quiz answers, so any 1 to 7 weekdays are allowed.
+export function validateCustomProgramme(body = {}) {
   const errors = {};
   if (!isText(body.name, 1, 60)) errors.name = "name is required (1 to 60 characters)";
-  return { errors, value: { name: trimText(body.name) } };
+  const schedule = validateSchedule(body.schedule, {}, errors);
+  return { errors, value: { name: trimText(body.name), schedule } };
+}
+
+// Body of PATCH /api/v1/programmes/:id: { name?, schedule? }, at least one.
+// The answers can't change here (they decided which template fits), so the edited
+// schedule is checked against the saved programme's answers. A custom programme has
+// none, so its days can be any weekdays.
+export function validateProgrammeUpdate(body = {}, answers = {}) {
+  const errors = {};
+  const value = {};
+
+  if (body.name !== undefined) {
+    if (!isText(body.name, 1, 60)) errors.name = "name must be 1 to 60 characters";
+    else value.name = trimText(body.name);
+  }
+  if (body.schedule !== undefined) value.schedule = validateSchedule(body.schedule, answers, errors);
+
+  if (body.name === undefined && body.schedule === undefined) {
+    errors.body = "Send a new name, a new schedule, or both";
+  }
+  return { errors, value };
 }

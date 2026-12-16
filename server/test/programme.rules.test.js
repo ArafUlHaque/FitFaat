@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  alternativesFor,
   estimateDayMinutes,
   estimateTemplateMinutes,
   findFailures,
@@ -144,6 +145,15 @@ test("with trainingDays, the no-fit suggestion asks for more training days", () 
   assert.ok(noFit.suggestions.some((s) => s.includes("choose 3 training days")));
 });
 
+test("the no-fit reason says 'day' for a single training day", () => {
+  const { noFit } = generateProgrammes(
+    PROGRAMME_TEMPLATES,
+    answers({ equipment: [], daysPerWeek: 1, trainingDays: ["sun"], sessionMinutes: 30 }),
+  );
+  assert.ok(noFit.reasons.some((r) => r.endsWith("more than 1 training day a week.")));
+  assert.ok(!noFit.reasons.some((r) => r.includes("1 training days")));
+});
+
 test("a saved programme stores trainingDays only when they were chosen", () => {
   const base = {
     user: "665f1c2b9a1e4b0012345678",
@@ -162,4 +172,17 @@ test("a saved programme stores trainingDays only when they were chosen", () => {
 test("with no templates at all, no-fit still has a suggestion", () => {
   const { noFit } = generateProgrammes([], answers());
   assert.equal(noFit.suggestions.length, 1);
+});
+
+test("a saved exercise's swap options only use the user's equipment", () => {
+  const goblet = { pattern: "squat", exerciseId: 203, name: "Dumbbell Goblet Squat" };
+  assert.deepEqual(alternativesFor(goblet, ["dumbbells"]), [{ exerciseId: 1208, name: "Prisoner Squat" }]);
+  assert.deepEqual(
+    alternativesFor(goblet, ["barbell", "dumbbells"]).map((a) => a.exerciseId),
+    [615, 1208],
+  );
+});
+
+test("an exercise added by hand has no swap options", () => {
+  assert.deepEqual(alternativesFor({ pattern: null, exerciseId: 999, name: "Hammer Curls" }, ["dumbbells"]), []);
 });

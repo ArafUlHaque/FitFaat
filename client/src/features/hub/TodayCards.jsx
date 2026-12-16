@@ -3,6 +3,7 @@ import Skeleton from "@/components/Skeleton.jsx";
 import { pathOf } from "@/app/navigation.js";
 import { cn } from "@/utils/cn.js";
 import { formatRelativeDateLabel } from "@/features/measurements/measurementValidation.js";
+import { dayMinutes } from "@/features/programmes/programmeFormat.js";
 import { plural, todaysWorkout } from "./hubSummary.js";
 
 // One card in the hub's "Today" row (Figma 56:220): a coloured label, then the content.
@@ -55,7 +56,7 @@ export function WorkoutCard({ programmes }) {
       {workout?.kind === "today" && (
         <>
           <p className="text-h3 text-primary">
-            {workout.day.title} · {workout.programme.answers.sessionMinutes} min
+            {workout.day.title} · {dayMinutes(workout.programme, workout.day)} min
           </p>
           <p className="text-body-s text-body">
             {plural(workout.day.exercises.length, "exercise")} from {workout.programme.name}

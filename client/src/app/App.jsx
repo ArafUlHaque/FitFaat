@@ -12,6 +12,10 @@ import ExerciseLibraryPage from "@/features/exercises/ExerciseLibraryPage.jsx";
 import HubPage from "@/features/hub/HubPage.jsx";
 import LandingPage from "@/features/landing/LandingPage.jsx";
 import MeasurementsPage from "@/features/measurements/MeasurementsPage.jsx";
+import CustomProgrammePage from "@/features/programmes/CustomProgrammePage.jsx";
+import NewProgrammePage from "@/features/programmes/NewProgrammePage.jsx";
+import ProgrammeDetailPage from "@/features/programmes/ProgrammeDetailPage.jsx";
+import ProgrammesPage from "@/features/programmes/ProgrammesPage.jsx";
 import RecipesPage from "@/features/recipes/RecipesPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
 import { ALL_FEATURE_PAGES, PREMIUM_PAGE } from "./navigation.js";
@@ -30,6 +34,7 @@ const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : 
 const BUILT_PAGES = {
   foodDiary: <FoodDiaryPage />,
   library: <ExerciseLibraryPage />,
+  programmes: <ProgrammesPage />,
   workouts: <WorkoutsPage />,
   weeklyReview: <WeeklyReviewPage />,
   recipes: <RecipesPage />,
@@ -71,6 +76,9 @@ export default function App() {
             <Route path="/exercises/:id" element={<ExerciseDetailPage />} />
             <Route path="/workouts/:id" element={<WorkoutSessionPage />} />
             <Route path="/workouts/:id/summary" element={<FinishSummaryPage />} />
+            <Route path="/programmes/new" element={<NewProgrammePage />} />
+            <Route path="/programmes/custom" element={<CustomProgrammePage />} />
+            <Route path="/programmes/:id" element={<ProgrammeDetailPage />} />
             <Route path={PREMIUM_PAGE.path} element={<FeaturePlaceholderPage page={PREMIUM_PAGE} />} />
           </Route>
 

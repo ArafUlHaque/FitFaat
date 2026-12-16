@@ -33,7 +33,7 @@ export const WEIGHT_STEP_KG = 0.25; // allows 1.25 kg plates
 export const MAX_REPS = 100;
 export const MAX_EXERCISES = 20;
 export const MAX_SETS = 20; // per exercise
-export const DEFAULT_SETS = 1; // sets a new exercise starts with; Add set adds more
+export const DEFAULT_SETS = 1; // sets an exercise added by hand starts with (a programme day uses its plan); Add set adds more
 export const MAX_DURATION_MINUTES = 600;
 export const DEFAULT_NAME = "Workout";
 

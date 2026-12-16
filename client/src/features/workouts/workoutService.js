@@ -73,8 +73,3 @@ export function updateSet(id, entryId, setId, changes) {
 export function removeSet(id, entryId, setId) {
   return apiRequest(setPath(id, entryId, setId), { method: "DELETE" });
 }
-
-// Search the exercise library for the Add exercise dialog: { exercises, ... }.
-export function searchExercises(search, signal) {
-  return apiRequest(`/exercises?search=${encodeURIComponent(search)}&limit=10`, { signal });
-}
