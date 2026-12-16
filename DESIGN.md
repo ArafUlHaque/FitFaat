@@ -26,6 +26,7 @@ File: [FitFaat](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat)
 | Exercise library kit and screens (Member 1) | [Style Guide → Exercise library kit](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=62-220), [Member Features → Exercise library](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=63-1003) |
 | Programme generator kit and screens (Member 1) | [Style Guide → Programme generator kit](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=83-180), [Member Features → Programme generator](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=84-798) |
 | Workout sessions kit and screens (Member 1) | [Style Guide → Workout sessions kit](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=226-207), [Member Features → Workout sessions](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=227-2227) |
+| Programme adjustment kit and screens (Member 1) | [Style Guide → Programme adjustment kit](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=257-225), [Member Features → Programme adjustment](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=258-3327) |
 | Recipes and Habits kit (Member 2) | [Style Guide → Member 2 kit](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=138-181) |
 | Recipes screens (Member 2) | [Member Features → Recipes](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=140-1564) |
 | Habits screens (Member 2) | [Member Features → Habits](https://www.figma.com/design/Hdg7b2cFmstlGmipSqjqB8/FitFaat?node-id=141-1892) |
@@ -393,6 +394,29 @@ These were agreed for the first client release. Update Figma to match.
     the estimate from the exercises), and their Edit programme allows
     the same day changes. Rename day is also offered on generated
     programmes. The draft is kept in sessionStorage like the quiz's.
+  - Adjust and History (`/programmes/:id/adjust`, `/programmes/:id/history`,
+    requirement 4.8; approved as an inline mockup on 2026-12-16, added
+    to Figma the same day as the Programme adjustment kit and 7 screens:
+    Choose, Less time proposal, Equipment proposal, Missed session
+    proposal, Proposal out of date, History, and Workouts with the
+    missed banner). Still only in code: the saved programme page with
+    its pill and buttons, Restore's confirm box, and the icons on
+    buttons (the Figma Playful Button has no icon slot). The Figma
+    Workouts banner screen is a copy of Workouts Home, so edits to Home
+    don't carry over. The saved programme page has a "Version N" pill and
+    History and Adjust buttons. Adjust shows three reason cards
+    (Equipment missing, Less time, Missed a session; the chosen one is
+    purple-pale), one question as Choice Chips, and See proposal. The
+    proposal card has a purple-pale header, yellow-pale notes, and the
+    changes grouped by day; every change starts ticked, an unticked one
+    is struck through with "Kept as it is", and Less time shows each
+    day's minutes (red when still too long). Save as version N
+    returns to the programme with a green notice. History lists the
+    versions newest first (the current one purple-pale), each with View
+    (what changed and that version's week) and Restore (browser confirm
+    box). Workouts' "Your programme" shows a purple banner for a
+    session missed in the last 7 days, with Not now and Adjust
+    programme.
 
 ## Screen Rules
 

@@ -18,6 +18,8 @@ let stored; // the programme findOne "loads", or null
 let saves;
 let listed; // { filter, sort } passed to Programme.find
 let created; // documents Programme.create was given
+let versions; // documents ProgrammeVersion.create was given (4.8)
+let ProgrammeVersion;
 const real = {};
 
 const exercise = (overrides = {}) => ({
@@ -35,6 +37,16 @@ before(async () => {
   const { env } = await import("../src/config/env.js");
   ({ Programme } = await import("../src/modules/programmes/programme.model.js"));
   ({ User } = await import("../src/modules/users/user.model.js"));
+  ({ ProgrammeVersion } = await import("../src/modules/programmes/programmeVersion.model.js"));
+  real.versionCreate = ProgrammeVersion.create;
+  real.versionDeleteMany = ProgrammeVersion.deleteMany;
+  ProgrammeVersion.create = async (doc) => {
+    const version = new ProgrammeVersion(doc);
+    await version.validate();
+    versions.push(version.toObject());
+    return version;
+  };
+  ProgrammeVersion.deleteMany = async () => ({ deletedCount: 0 });
   real.findById = User.findById;
   real.findOne = Programme.findOne;
   real.save = Programme.prototype.save;
@@ -69,11 +81,14 @@ after(() => {
   Programme.prototype.save = real.save;
   Programme.find = real.find;
   Programme.create = real.create;
+  ProgrammeVersion.create = real.versionCreate;
+  ProgrammeVersion.deleteMany = real.versionDeleteMany;
 });
 
 beforeEach(() => {
   saves = [];
   created = [];
+  versions = [];
   stored = new Programme({
     _id: new mongoose.Types.ObjectId(PROGRAMME_ID),
     user: ME,
@@ -119,6 +134,20 @@ test("PATCH with a schedule saves the edited days, Monday first", async () => {
   assert.equal(saves[0].schedule[1].exercises[0].sets, 5);
   assert.equal(saves[0].name, "My plan"); // left alone
   assert.deepEqual(res.body.data.programme.schedule[0].exercises[1].alternatives, []);
+  // 4.8: the old schedule becomes version 1 (the programme predates versions),
+  // the edited one version 2.
+  assert.deepEqual(versions.map((v) => [v.number, v.reason]), [[1, "created"], [2, "edited"]]);
+  assert.equal(versions[0].schedule[0].exercises.length, 1, "version 1 keeps the old schedule");
+  assert.equal(versions[1].schedule[0].exercises.length, 2);
+  assert.equal(saves[0].version, 2);
+});
+
+test("PATCH with the same schedule (only a rename) adds no version", async () => {
+  const same = stored.toObject().schedule;
+  const res = await patch({ name: "Renamed", schedule: same });
+  assert.equal(res.status, 200);
+  assert.equal(versions.length, 0);
+  assert.equal(saves[0].name, "Renamed");
 });
 
 test("PATCH with only a name keeps the schedule", async () => {
@@ -198,6 +227,8 @@ test("POST /programmes/custom saves a programme the user built, with no quiz ans
   });
   assert.equal(res.status, 201);
   assert.equal(created.length, 1);
+  assert.equal(created[0].version, 1);
+  assert.deepEqual(versions.map((v) => [v.number, v.reason, v.summary]), [[1, "created", "Built by you"]]);
   assert.equal(String(created[0].user), ME);
   assert.equal(created[0].source, "custom");
   assert.equal(created[0].templateKey, undefined);

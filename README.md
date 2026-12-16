@@ -167,6 +167,20 @@ Training days can be sent as the weekdays the user can train,
 `"trainingDays": ["mon", "wed", "sat"]`, so sessions land on those days.
 Sending only a count, `"daysPerWeek": 3`, keeps each template's own weekdays.
 
+Programme adjustment and versions (4.8). The adjustment rules are documented at
+the top of `server/src/modules/programmes/programme.adjust.js`. A preview saves
+nothing; only the changes listed in `accept` become a new version, and earlier
+versions are never changed. Editing the schedule with PATCH also saves a version.
+
+| Method | Endpoint | Body | Auth |
+| --- | --- | --- | --- |
+| POST | `/api/v1/programmes/:id/adjustments/preview` | `kind` and its input: `"equipment"` + `missingEquipment`, `"time"` + `sessionMinutes`, or `"missed"` + `weekday`, `toWeekday?` | Bearer token |
+| POST | `/api/v1/programmes/:id/versions` | The preview's body plus `accept` (change ids) and `baseVersion` | Bearer token |
+| GET | `/api/v1/programmes/:id/versions` | None (newest first) | Bearer token |
+| GET | `/api/v1/programmes/:id/versions/:number` | None | Bearer token |
+| POST | `/api/v1/programmes/:id/versions/:number/restore` | None (copies it into a new version) | Bearer token |
+| GET | `/api/v1/programmes/:id/missed?today=YYYY-MM-DD` | None | Bearer token |
+
 Workout sessions (4.4). A session is saved as you go: Start creates an
 unfinished session, and each typed value or ticked set is saved at once.
 A user can have one unfinished session at a time. Weights are in kg; a
@@ -286,6 +300,8 @@ Client routes:
 | `/workouts` | Workouts: this week, today's programme day, past sessions | Signed-in users |
 | `/workouts/:id` | One workout: the live session while unfinished, the saved record once finished | Signed-in users |
 | `/workouts/:id/summary` | Finish summary, compared with last time | Signed-in users |
+| `/programmes/:id/adjust` | Adjust a programme: equipment missing, less time or a missed session | Signed-in users |
+| `/programmes/:id/history` | A programme's versions, with View and Restore | Signed-in users |
 | `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
 | `/kit` | Component gallery | Development only |
 

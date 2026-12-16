@@ -44,3 +44,39 @@ export async function activateProgramme(id) {
 export function deleteProgramme(id) {
   return apiRequest(`/programmes/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
+
+// ---------- Adjustment and versions (4.8) ----------
+
+// A proposal for inputs = { kind: "equipment", missingEquipment } | { kind: "time", sessionMinutes }
+// | { kind: "missed", weekday, toWeekday? }. Returns { inputs, baseVersion, summary, changes,
+// notes, days?, options? }. Nothing is saved.
+export function previewAdjustment(id, inputs) {
+  return apiRequest(`/programmes/${encodeURIComponent(id)}/adjustments/preview`, { method: "POST", body: inputs });
+}
+
+// Save the ticked changes as a new version: body = { ...inputs, accept: [ids], baseVersion }.
+// Returns { version, programme }.
+export function saveAdjustment(id, body) {
+  return apiRequest(`/programmes/${encodeURIComponent(id)}/versions`, { method: "POST", body });
+}
+
+// { current, versions } — newest first, without their schedules.
+export function listVersions(id, signal) {
+  return apiRequest(`/programmes/${encodeURIComponent(id)}/versions`, { signal });
+}
+
+// One version with its schedule: { current, version }.
+export function getVersion(id, number, signal) {
+  return apiRequest(`/programmes/${encodeURIComponent(id)}/versions/${number}`, { signal });
+}
+
+// Bring an old version back as a new one: { version, programme }.
+export function restoreVersion(id, number) {
+  return apiRequest(`/programmes/${encodeURIComponent(id)}/versions/${number}/restore`, { method: "POST" });
+}
+
+// { missed: [{ weekday, title, date }], history: [{ weekday, title, missed, planned }] }.
+// today is the user's local date, so "missed" matches their calendar.
+export function listMissed(id, today, signal) {
+  return apiRequest(`/programmes/${encodeURIComponent(id)}/missed?today=${today}`, { signal });
+}

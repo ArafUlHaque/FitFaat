@@ -52,17 +52,17 @@ export function estimateTemplateMinutes(template) {
   return Math.max(...template.days.map((d) => estimateDayMinutes(d.slots)));
 }
 
-function canUseWith(equipmentSet) {
+export function canUseWith(equipmentSet) {
   return (option) => option.equipment.every((item) => equipmentSet.has(item));
 }
 
 // ["a", "b", "c"] -> "a, b and c"
-function joinWithAnd(items) {
+export function joinWithAnd(items) {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
-function listLabels(keys) {
+export function listLabels(keys) {
   return joinWithAnd(keys.map((k) => EQUIPMENT[k] || k));
 }
 
@@ -135,7 +135,7 @@ function combinations(list, count) {
 // The fewest days between two sessions in a row, including from the last
 // session of the week round to the first one of next week.
 //   ["mon", "wed", "fri"] -> 2  (Mon-Wed 2, Wed-Fri 2, Fri-Mon 3)
-function smallestGap(days) {
+export function smallestGap(days) {
   const positions = days.map((d) => WEEKDAYS.indexOf(d));
   const gaps = positions.map((p, i) => (positions[(i + 1) % positions.length] - p + 7) % 7 || 7);
   return Math.min(...gaps);
@@ -154,7 +154,7 @@ export function pickWeekdays(trainingDays, count) {
 }
 
 // "sat" -> "Sat"
-const dayLabel = (weekday) => weekday[0].toUpperCase() + weekday.slice(1);
+export const dayLabel = (weekday) => weekday[0].toUpperCase() + weekday.slice(1);
 
 // Turn a template into a concrete weekly schedule for this user's equipment.
 // With trainingDays, the template's sessions move onto the user's own weekdays

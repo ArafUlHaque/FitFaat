@@ -9,6 +9,8 @@ import {
   validateProgrammeUpdate,
 } from "./programme.validation.js";
 import { ProgrammeTemplate } from "./programmeTemplate.model.js";
+import { addVersion, writeFirstVersion } from "./programme.versions.js";
+import { ProgrammeVersion } from "./programmeVersion.model.js";
 
 async function loadTemplates() {
   const templates = await ProgrammeTemplate.find().sort({ name: 1 }).lean();
@@ -52,7 +54,9 @@ export async function createProgramme(req, res) {
     templateKey: template.key,
     answers: value.answers,
     schedule: value.schedule,
+    version: 1,
   });
+  await writeFirstVersion(programme);
   res.status(201).json({ success: true, data: { programme } });
 }
 
@@ -68,7 +72,9 @@ export async function createCustomProgramme(req, res) {
     source: "custom",
     name: value.name,
     schedule: value.schedule,
+    version: 1,
   });
+  await writeFirstVersion(programme);
   res.status(201).json({ success: true, data: { programme } });
 }
 
@@ -97,17 +103,34 @@ export async function getProgramme(req, res) {
 }
 
 // PATCH /api/v1/programmes/:id   body: { name?, schedule? }
-// Edits the saved programme. Workouts already logged keep their own copy of the
-// exercises, so they don't change (requirement 4.4).
+// A new name changes the programme in place. A new schedule is saved as a new
+// version (4.8), so the earlier one stays in the history. Workouts already logged
+// keep their own copy of the exercises, so they don't change (requirement 4.4).
 export async function updateProgramme(req, res) {
   const programme = await findOwnProgramme(req);
   const { errors, value } = validateProgrammeUpdate(req.body, programme.toObject().answers ?? {});
   failIfInvalid(errors);
 
   if (value.name !== undefined) programme.name = value.name;
-  if (value.schedule !== undefined) programme.schedule = value.schedule;
-  await programme.save();
+  if (value.schedule !== undefined && !sameSchedule(programme.toObject().schedule, value.schedule)) {
+    await addVersion(programme, { reason: "edited", summary: "Edited by you", schedule: value.schedule });
+  } else {
+    await programme.save();
+  }
   res.json({ success: true, data: { programme: withAlternatives(programme) } });
+}
+
+// Saving an unchanged schedule (e.g. only the name was edited) shouldn't add a version.
+function sameSchedule(saved, edited) {
+  const plain = (schedule) =>
+    JSON.stringify(schedule.map((d) => ({
+      weekday: d.weekday,
+      title: d.title,
+      exercises: d.exercises.map(({ pattern, exerciseId, name, sets, reps, restSeconds }) => ({
+        pattern: pattern ?? null, exerciseId, name, sets, reps, restSeconds,
+      })),
+    })));
+  return plain(saved) === plain(edited);
 }
 
 // POST /api/v1/programmes/:id/activate   (make it the current programme for Workouts)
@@ -118,9 +141,10 @@ export async function activateProgramme(req, res) {
   res.json({ success: true, data: { programme } });
 }
 
-// DELETE /api/v1/programmes/:id
+// DELETE /api/v1/programmes/:id   (its versions go too; logged workouts stay)
 export async function deleteProgramme(req, res) {
   const programme = await findOwnProgramme(req);
   await programme.deleteOne();
+  await ProgrammeVersion.deleteMany({ programme: programme._id, user: req.userId });
   res.json({ success: true, data: { id: programme.id, deleted: true } });
 }

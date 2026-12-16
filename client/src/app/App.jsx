@@ -12,9 +12,11 @@ import ExerciseLibraryPage from "@/features/exercises/ExerciseLibraryPage.jsx";
 import HubPage from "@/features/hub/HubPage.jsx";
 import LandingPage from "@/features/landing/LandingPage.jsx";
 import MeasurementsPage from "@/features/measurements/MeasurementsPage.jsx";
+import AdjustProgrammePage from "@/features/programmes/AdjustProgrammePage.jsx";
 import CustomProgrammePage from "@/features/programmes/CustomProgrammePage.jsx";
 import NewProgrammePage from "@/features/programmes/NewProgrammePage.jsx";
 import ProgrammeDetailPage from "@/features/programmes/ProgrammeDetailPage.jsx";
+import ProgrammeHistoryPage from "@/features/programmes/ProgrammeHistoryPage.jsx";
 import ProgrammesPage from "@/features/programmes/ProgrammesPage.jsx";
 import RecipesPage from "@/features/recipes/RecipesPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
@@ -79,6 +81,8 @@ export default function App() {
             <Route path="/programmes/new" element={<NewProgrammePage />} />
             <Route path="/programmes/custom" element={<CustomProgrammePage />} />
             <Route path="/programmes/:id" element={<ProgrammeDetailPage />} />
+            <Route path="/programmes/:id/adjust" element={<AdjustProgrammePage />} />
+            <Route path="/programmes/:id/history" element={<ProgrammeHistoryPage />} />
             <Route path={PREMIUM_PAGE.path} element={<FeaturePlaceholderPage page={PREMIUM_PAGE} />} />
           </Route>
 

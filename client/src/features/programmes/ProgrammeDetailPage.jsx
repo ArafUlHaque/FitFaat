@@ -1,4 +1,14 @@
-import { IconCircleCheck, IconListCheck, IconPencil, IconPlayerPlay, IconRefresh, IconTrash, IconZoomQuestion } from "@tabler/icons-react";
+import {
+  IconAdjustments,
+  IconCircleCheck,
+  IconHistory,
+  IconListCheck,
+  IconPencil,
+  IconPlayerPlay,
+  IconRefresh,
+  IconTrash,
+  IconZoomQuestion,
+} from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import AlertBanner from "@/components/AlertBanner.jsx";
@@ -34,6 +44,8 @@ const PROGRAMMES = featurePage("programmes");
  * today's day, Use in Workouts (makes it the current programme), Delete, and Edit programme, which opens the same editor as a new
  * programme (rename, swap, add, edit, remove, move a day) and saves with PATCH.
  * Workouts already logged keep their own copy, so editing never changes them.
+ * Adjust (4.8) proposes changes for missing equipment, less time or a missed session;
+ * History lists every version. Saving an edit also saves a new version.
  * Not in Figma yet (DESIGN.md → Where the code differs).
  */
 export default function ProgrammeDetailPage() {
@@ -52,7 +64,13 @@ export default function ProgrammeDetailPage() {
   const [edit, setEdit] = useState(null); // { name, schedule } while editing, else null
   const [edited, setEdited] = useState(false);
   const [saveError, setSaveError] = useState(null);
-  const [notice, setNotice] = useState(state?.saved ? "Programme saved. Its days now show up in Workouts and on your home page." : null);
+  const [notice, setNotice] = useState(
+    state?.saved
+      ? "Programme saved. Its days now show up in Workouts and on your home page."
+      : state?.adjusted
+        ? `Saved as version ${state.adjusted}. Your earlier versions are in History, and workouts you've already logged don't change.`
+        : null,
+  );
 
   // Warn before a refresh or closing the tab throws away unsaved edits.
   useEffect(() => {
@@ -116,7 +134,7 @@ export default function ProgrammeDetailPage() {
       programme.setData(() => updated);
       setEdit(null);
       setEdited(false);
-      setNotice("Changes saved. Workouts you've already logged keep the exercises they had.");
+      setNotice(`Changes saved as version ${updated.version}. Workouts you've already logged keep the exercises they had.`);
       window.scrollTo(0, 0);
     } catch (error) {
       setSaveError({ message: error.message, ...saveErrors(error.details, edit.schedule) });
@@ -229,13 +247,22 @@ export default function ProgrammeDetailPage() {
                   <div className="flex flex-wrap items-center gap-3">
                     <h1 className="text-h2 text-primary md:text-h1">{data.name}</h1>
                     {isCurrent && <Pill className="border-2 border-purple-pale">Current</Pill>}
+                    <Pill colour="neutral" className="border-2 border-field-border">
+                      Version {data.version ?? 1}
+                    </Pill>
                   </div>
                   <div className="flex flex-wrap gap-3">
                     <Button variant="secondary" icon={IconTrash} onClick={remove} disabled={Boolean(busy)}>
                       {busy === "delete" ? "Deleting…" : "Delete"}
                     </Button>
+                    <Button variant="secondary" icon={IconHistory} to={`${PROGRAMMES.path}/${data.id}/history`}>
+                      History
+                    </Button>
                     <Button variant="secondary" icon={IconPencil} onClick={startEditing} disabled={Boolean(busy)}>
                       Edit programme
+                    </Button>
+                    <Button variant="secondary" icon={IconAdjustments} to={`${PROGRAMMES.path}/${data.id}/adjust`}>
+                      Adjust
                     </Button>
                     {programmes.data && !isCurrent && (
                       <Button variant="secondary" icon={IconListCheck} onClick={use} disabled={Boolean(busy)}>

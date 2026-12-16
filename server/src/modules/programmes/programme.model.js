@@ -22,7 +22,8 @@ const exerciseSchema = new mongoose.Schema(
   { _id: false },
 );
 
-const daySchema = new mongoose.Schema(
+// Exported: programme versions (4.8) keep a copy of the schedule in the same shape.
+export const daySchema = new mongoose.Schema(
   {
     weekday: { type: String, enum: WEEKDAYS, required: true },
     title: { type: String, required: true, trim: true },
@@ -53,6 +54,10 @@ const programmeSchema = new mongoose.Schema(
     // When the user last chose this programme for Workouts. The programme with the
     // newest date is their current one (saving a new programme makes it current).
     activatedAt: { type: Date, default: Date.now },
+    // The number of the current version (4.8). Every change to the schedule saves a
+    // new version in "programmeversions" and moves this on by one. Programmes saved
+    // before versions existed have none until their first version is written.
+    version: { type: Number, min: 1 },
   },
   { timestamps: true, toJSON: cleanJSON },
 );
