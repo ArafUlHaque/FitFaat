@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   validateAnswers,
+  validateCustomProgramme,
   validateProgramme,
-  validateRename,
+  validateProgrammeUpdate,
 } from "../src/modules/programmes/programme.validation.js";
 
 const validAnswers = {
@@ -126,7 +127,7 @@ test("numbers sent where text is expected are reported, not crashed on", () => {
   assert.ok(errors["schedule[0].exercises[0].name"]);
   assert.ok(errors["schedule[0].exercises[0].reps"]);
   assert.ok(errors["schedule[0].exercises[0].pattern"]);
-  assert.ok(validateRename({ name: 42 }).errors.name);
+  assert.ok(validateProgrammeUpdate({ name: 42 }).errors.name);
 });
 
 test("missing templateKey, answers and schedule are all reported", () => {
@@ -136,10 +137,61 @@ test("missing templateKey, answers and schedule are all reported", () => {
   assert.ok(errors.schedule);
 });
 
-test("rename needs a name of 1 to 60 characters", () => {
-  assert.deepEqual(validateRename({ name: " New name " }).errors, {});
-  assert.equal(validateRename({ name: " New name " }).value.name, "New name");
-  assert.ok(validateRename({ name: "" }).errors.name);
-  assert.ok(validateRename({ name: "x".repeat(61) }).errors.name);
-  assert.ok(validateRename({}).errors.name);
+test("an update can rename: the name must be 1 to 60 characters", () => {
+  assert.deepEqual(validateProgrammeUpdate({ name: " New name " }).errors, {});
+  assert.deepEqual(validateProgrammeUpdate({ name: " New name " }).value, { name: "New name" });
+  assert.ok(validateProgrammeUpdate({ name: "" }).errors.name);
+  assert.ok(validateProgrammeUpdate({ name: "x".repeat(61) }).errors.name);
+});
+
+test("an update needs a name or a schedule", () => {
+  assert.ok(validateProgrammeUpdate({}).errors.body);
+  assert.ok(validateProgrammeUpdate({ templateKey: "other" }).errors.body);
+});
+
+test("an updated schedule is checked against the saved answers", () => {
+  const answers = { ...validAnswers, daysPerWeek: 2, trainingDays: ["mon", "fri"] };
+  const ok = validateProgrammeUpdate({ schedule: validProgramme().schedule }, answers);
+  assert.deepEqual(ok.errors, {});
+  assert.deepEqual(ok.value.schedule.map((d) => d.weekday), ["mon", "fri"]);
+
+  const schedule = validProgramme().schedule;
+  schedule[0].weekday = "tue"; // not one of the training days
+  schedule[1].exercises[0].sets = 11;
+  const bad = validateProgrammeUpdate({ schedule }, answers);
+  assert.ok(bad.errors["schedule[0].weekday"]);
+  assert.ok(bad.errors["schedule[1].exercises[0].sets"]);
+
+  const tooMany = validateProgrammeUpdate({ schedule: [...validProgramme().schedule, { ...schedule[1], weekday: "wed" }] }, answers);
+  assert.ok(tooMany.errors.schedule);
+  assert.ok(validateProgrammeUpdate({ schedule: [] }, answers).errors.schedule);
+});
+
+test("a custom programme needs a name and can use any weekdays", () => {
+  const schedule = [
+    { weekday: "sun", title: "Legs", exercises: [{ ...exercise, pattern: undefined }] },
+    { weekday: "tue", title: "Arms", exercises: [{ ...exercise }] },
+  ];
+  const { errors, value } = validateCustomProgramme({ name: " My split ", schedule });
+  assert.deepEqual(errors, {});
+  assert.equal(value.name, "My split");
+  assert.deepEqual(value.schedule.map((d) => d.weekday), ["tue", "sun"]);
+
+  const bad = validateCustomProgramme({ schedule: [] });
+  assert.ok(bad.errors.name);
+  assert.ok(bad.errors.schedule);
+});
+
+test("a custom programme still needs at least one exercise a day", () => {
+  const { errors } = validateCustomProgramme({ name: "x", schedule: [{ weekday: "mon", title: "Day A", exercises: [] }] });
+  assert.ok(errors["schedule[0].exercises"]);
+});
+
+test("a custom programme's update has no answers, so any weekdays are fine", () => {
+  const schedule = [1, 2, 3, 4, 5, 6, 7].map((n, i) => ({
+    weekday: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][i],
+    title: `Day ${n}`,
+    exercises: [{ ...exercise }],
+  }));
+  assert.deepEqual(validateProgrammeUpdate({ schedule }, {}).errors, {});
 });

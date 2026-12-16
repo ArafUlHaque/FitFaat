@@ -9,7 +9,6 @@ import {
   checkDoneSet,
   compareExercise,
   DEFAULT_NAME,
-  DEFAULT_SETS,
   doneSets,
   emptySets,
   MAX_DURATION_MINUTES,
@@ -267,7 +266,7 @@ export async function startSession(req, res) {
       name: e.name,
       muscles: found[i]?.muscles || [],
       plan: { sets: e.sets, reps: e.reps, restSeconds: e.restSeconds },
-      sets: emptySets(DEFAULT_SETS), // one to start; the plan says how many to aim for
+      sets: emptySets(e.sets), // as many empty sets as the programme plans (hand-added exercises start with 1)
     }));
   }
 

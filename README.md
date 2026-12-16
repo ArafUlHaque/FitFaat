@@ -156,9 +156,11 @@ top of `server/src/modules/programmes/programme.rules.js`.
 | GET | `/api/v1/programmes/templates` | None | None |
 | POST | `/api/v1/programmes/generate` | `goal`, `experience`, `equipment`, `trainingDays` or `daysPerWeek`, `sessionMinutes` | None |
 | POST | `/api/v1/programmes` | `templateKey`, `name?`, `answers`, `schedule` | Bearer token |
+| POST | `/api/v1/programmes/custom` | `name`, `schedule` (a programme the user builds: no quiz, any weekdays) | Bearer token |
 | GET | `/api/v1/programmes` | None | Bearer token |
 | GET | `/api/v1/programmes/:id` | None | Bearer token |
-| PATCH | `/api/v1/programmes/:id` | `name` | Bearer token |
+| PATCH | `/api/v1/programmes/:id` | `name?`, `schedule?` (at least one; days must fit the saved answers, any weekdays for a custom programme) | Bearer token |
+| POST | `/api/v1/programmes/:id/activate` | None (makes it the current programme, listed first) | Bearer token |
 | DELETE | `/api/v1/programmes/:id` | None | Bearer token |
 
 Training days can be sent as the weekdays the user can train,

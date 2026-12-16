@@ -281,7 +281,7 @@ test("starting from a programme uses wger's muscles when wger answers, and a cus
   assert.deepEqual(session.exercises.map((e) => e.name), ["Bench press", "Row"]); // the programme's names are kept
   assert.deepEqual(session.exercises[0].muscles, ["Chest"]);
   assert.deepEqual(session.exercises[1].muscles, []); // one failed lookup doesn't break the others
-  assert.deepEqual(session.exercises.map((e) => e.sets.length), [1, 1]); // one set each to start
+  assert.deepEqual(session.exercises.map((e) => e.sets.length), session.exercises.map((e) => e.plan.sets)); // the planned sets
   assert.deepEqual(session.exercises[1].plan, { sets: 2, reps: "10", restSeconds: 60 });
   assert.equal(fetchedUrls.length, 2);
 });

@@ -202,7 +202,7 @@ test("starting from a programme copies the day's plan and still works when wger 
   assert.equal(session.name, "Upper A");
   assert.equal(session.status, "in_progress");
   assert.deepEqual(session.exercises[0].plan, { sets: 3, reps: "8-10", restSeconds: 90 });
-  assert.equal(session.exercises[0].sets.length, 1); // one set to start, not the planned 3
+  assert.equal(session.exercises[0].sets.length, 3); // the planned 3 sets, ready to fill in
   assert.deepEqual(session.exercises[0].muscles, []);
   assert.equal(session.user, ME); // owner comes from the token
 });

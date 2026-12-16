@@ -210,7 +210,7 @@ already gives depth.
 | Exercise Card | Saved, not saved | Exercise library result: media, name, muscle pill, equipment. |
 | Quiz Progress | Steps 1–5 | Back arrow, five purple segments, and "X of 5" for the programme quiz. |
 | Template Card | Best match, other | A programme template. Five segments show how many of the 5 quiz answers it matches; unmatched segments use `playful/track`. |
-| Reason Box | — | Purple "Why this programme" note that explains the match. |
+| Reason Box | — | Yellow "Why this fits you" note that explains the match (Figma: purple "Why this programme"). |
 | Day Cell | Workout, Selected, Rest | One day of the programme week. Rest days use a dashed border. |
 | Week Dot | Current, Upcoming | One week of the programme in the progress row. |
 | Programme Exercise Row | — | Muscle pill, exercise name, sets × reps · weight, and a Swap Chip. |
@@ -327,6 +327,72 @@ These were agreed for the first client release. Update Figma to match.
     time" when there's no earlier session of the same name.
   - On phones the three live-session columns stack, and the set and
     comparison tables scroll sideways.
+- **Programmes** (`/programmes`, `/programmes/new`, `/programmes/custom`, `/programmes/:id`):
+  - Not in Figma yet: the Programmes home (saved programmes as cards,
+    the newest marked "Current", a New programme button, an empty
+    state, and a purple banner to continue or discard an unsaved
+    programme) and the saved programme page (Delete, Start today's
+    day, and the week, with today marked). The current programme has a
+    "Current" pill; the others have a "Use in Workouts" button that
+    makes them current. A new programme is current once saved. Its Edit programme button opens the same
+    editor as a new programme (with Cancel and Save changes, and no
+    "Why this fits you"); saved edits don't change workouts already
+    logged.
+  - The quiz has the 5 Figma steps. The equipment chips are the items
+    the generator knows (Barbell, Dumbbells, Bench, Pull-up bar, Cable
+    machine, Kettlebell, Resistance band) plus Full gym (all of them)
+    and Bodyweight only. Step 3 asks "Which best describes you?"
+    (Figma: "How much have you trained before?") and each card shows
+    a short hint ("New, or under 6 months"). Step 5 offers 20, 30, 40,
+    50, 60, 75, 90 and 120 min (Figma: 30, 45, 60, 90).
+  - Template Card: there is no "weeks" length (programmes have none
+    yet), the tag is "Best match" or "Also fits", and the segments
+    show the match score (one per 20 points, with "92% match" under
+    them) rather than "Matches 4 of 5 answers". The card shows the
+    template's description.
+  - Proposed programme: no "Week 1 of 8" row or week dots. The Reason
+    Box is a yellow note (yellow-pale, chunky ink border, a yellow
+    speech-bubble icon) headed "Why this fits you" instead of Figma's
+    purple "Why this programme", so it stands apart from the purple
+    selected day; it lists the generator's reasons as bullets. Exercise rows
+    show sets × reps · rest instead of a weight, and every row has an
+    Edit button (sets, reps, rest, Remove from day) next to Swap; Swap
+    only shows when the movement has alternatives for the user's
+    equipment. The day header has a "Move to" dropdown for the user's
+    free training days, and warns in red when the day is longer than
+    the chosen session length. The name has a Rename button.
+  - The Swap dialog lists names only (no equipment label) and the
+    muscle pill shows the movement group ("Legs", "Chest"); exercises
+    the user added show "Added". Add exercise uses the same search
+    dialog as Workouts.
+  - "No template fits" lists the reasons and the suggested changes as
+    sentences, and shows the answers as pills.
+  - Going back to Other templates after editing asks for confirmation
+    with the browser's own confirm box, and so do Delete and
+    cancelling an edit with changes.
+  - Workouts has a "Your programme" section under the top cards (not
+    in Figma): the current programme's week, a Programme dropdown to
+    switch when there is more than one, and the chosen day's exercises
+    with a Start button. Any day can be started; a day that isn't
+    today is logged as today's workout, and a line under the list
+    says so. Only one workout can be open: starting a programme day
+    replaces an open workout that is still empty, and if the open one
+    has exercises, a red banner explains and offers Resume.
+  - The answers and the edited programme are kept for the browser tab
+    (sessionStorage) until saved, so a refresh doesn't lose them.
+  - Build your own (`/programmes/custom`, not in Figma): a programme
+    made without the quiz. The Programmes home has a "Build your own"
+    button next to New programme (also in the empty state and on the
+    "No template fits" screen). Step 1 is a card with the name and Day
+    Toggles for the training days; then the same editor opens with
+    empty days called Day A, Day B, ... Rest days show "+ Add day",
+    and each day has Rename day and Remove day (Remove asks first when
+    the day has exercises). Saving names the first empty day in a red
+    banner. Custom programmes show a "Built by you" pill instead of
+    the goal and answer pills, have no session length (minutes are
+    the estimate from the exercises), and their Edit programme allows
+    the same day changes. Rename day is also offered on generated
+    programmes. The draft is kept in sessionStorage like the quiz's.
 
 ## Screen Rules
 

@@ -8,6 +8,12 @@ export function listExercises(query, signal) {
   return apiRequest(`/exercises?${exercisesApiQuery(query)}`, { signal });
 }
 
+// Search by name for the exercise picker (Add exercise in Workouts and Programmes):
+// { exercises, ... }, at most 10.
+export function searchExercises(search, signal) {
+  return apiRequest(`/exercises?search=${encodeURIComponent(search)}&limit=10`, { signal });
+}
+
 // { muscles: [{ id, name }], equipment: [{ id, name }] }
 export function getFilters(signal) {
   return apiRequest("/exercises/filters", { signal });
