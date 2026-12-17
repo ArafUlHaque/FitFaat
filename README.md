@@ -211,17 +211,17 @@ Recipe nutrition calculator (4.5). Portions logged to the food diary store a fro
 | DELETE | `/api/v1/recipes/:id` | None | Bearer token |
 | POST | `/api/v1/recipes/:id/log` | `date?`, `mealType?`, `amount?` | Bearer token |
 
-Habit tracking (4.10). Supports completion-based and measurable daily goals, 28-day history grids, and in-app reminders.
+Habit tracking (4.10). Supports completion-based and measurable daily goals, 28-day history grids, streaks, and in-app reminders. Each habit keeps its past goals (`versions`), so editing a goal or its days doesn't change how earlier days are counted, and days before its `startDate` don't count as missed. Two saves of the same habit at once are retried instead of overwriting each other.
 
 | Method | Endpoint | Body / query | Auth |
 | --- | --- | --- | --- |
 | GET | `/api/v1/habits` | `date?` (`YYYY-MM-DD`) | Bearer token |
 | GET | `/api/v1/habits/reminders` | `date?`, `time?` (`HH:MM`) | Bearer token |
-| POST | `/api/v1/habits` | `name`, `goalType`, `targetValue?`, `unit?`, `repeatDays?`, `reminderEnabled?`, `reminderTime?` | Bearer token |
+| POST | `/api/v1/habits` | `name`, `goalType`, `targetValue?`, `unit?`, `quickAddAmount?`, `repeatDays?`, `reminderEnabled?`, `reminderTime?`, `startDate?` (user's today) | Bearer token |
 | GET | `/api/v1/habits/:id` | `date?`, `days?` (1–90, default 28) | Bearer token |
-| PATCH | `/api/v1/habits/:id` | `name`, `goalType`, `targetValue?`, `unit?`, `repeatDays?`, `reminderEnabled?`, `reminderTime?` | Bearer token |
+| PATCH | `/api/v1/habits/:id` | `name`, `goalType`, `targetValue?`, `unit?`, `quickAddAmount?`, `repeatDays?`, `reminderEnabled?`, `reminderTime?`, `date?` (day a goal change applies from) | Bearer token |
 | DELETE | `/api/v1/habits/:id` | None | Bearer token |
-| POST | `/api/v1/habits/:id/progress` | `date?`, `value?` or `delta?` | Bearer token |
+| POST | `/api/v1/habits/:id/progress` | `date?` (not in the future), `value?` or `delta?` | Bearer token |
 | POST | `/api/v1/habits/:id/dismiss-reminder` | `date?` | Bearer token |
 ### Frontend
 
