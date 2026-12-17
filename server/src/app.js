@@ -11,6 +11,7 @@ import workoutRoutes from "./modules/workouts/workout.routes.js";
 import recipeRoutes from "./modules/recipes/recipe.routes.js";
 import habitRoutes from "./modules/habits/habit.routes.js";
 import diaryRoutes from "./modules/diary/diary.routes.js";
+import mealPlanRoutes from "./modules/meal-plans/mealPlan.routes.js";
 import measurementRoutes from "./modules/measurements/measurement.routes.js";
 import goalRoutes from "./modules/goals/goal.routes.js";
 import packageRoutes from "./modules/packages/package.routes.js";
@@ -39,6 +40,7 @@ app.use("/api/v1/workouts", workoutRoutes); // Member 1: 4.4 Workout sessions
 app.use("/api/v1/recipes", recipeRoutes); // Member 2: 4.5 Recipe nutrition calculator
 app.use("/api/v1/habits", habitRoutes); // Member 2: 4.10 Habit tracking
 app.use("/api/v1/diary", diaryRoutes); // Member 2: 4.2 AI meal photo estimate & food diary
+app.use("/api/v1/meal-plans", mealPlanRoutes); // Member 2: 4.9 Meal scheduling and shopping list
 
 // Feature 1: Body Measurements, Personal Goals, and Progress Charts (Member 3: 4.3)
 app.use("/api/v1/measurements", measurementRoutes);
