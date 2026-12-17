@@ -1,7 +1,10 @@
+import mongoose from "mongoose";
 import { ApiError } from "../../utils/ApiError.js";
 import { Habit } from "./habit.model.js";
 import {
+  addHabitVersion,
   buildHabitHistory,
+  habitVersions,
   getDueReminders,
   isValidISODate,
   todayLocalISO,
@@ -23,6 +26,25 @@ async function findOwnHabit(req) {
   if (!habit) throw new ApiError(404, "Habit not found");
   return habit;
 }
+
+// Loads the user's habit, applies `change` and saves it. If another request saved the same habit
+// in between (two quick taps), the save fails with a VersionError (habit.model.js) and the change
+// is applied again to a fresh copy, so neither request is lost.
+async function changeOwnHabit(req, change) {
+  for (let attempt = 1; ; attempt += 1) {
+    const habit = await findOwnHabit(req);
+    change(habit);
+    try {
+      await habit.save();
+      return habit;
+    } catch (err) {
+      if (!(err instanceof mongoose.Error.VersionError)) throw err;
+      if (attempt >= 3) throw new ApiError(409, "This habit was changed at the same time. Try again.");
+    }
+  }
+}
+
+const GOAL_FIELDS = ["goalType", "targetValue", "unit", "repeatDays"];
 
 // GET /api/v1/habits?date=YYYY-MM-DD&time=HH:MM
 export async function listHabits(req, res) {
@@ -68,12 +90,18 @@ export async function createHabit(req, res) {
   const { errors, value } = validateHabit(req.body);
   failIfInvalid(errors);
 
-  const habit = await Habit.create({ user: req.userId, ...value });
+  const habit = await Habit.create({
+    user: req.userId,
+    ...value,
+    versions: [
+      { from: value.startDate, targetValue: value.targetValue, unit: value.unit, repeatDays: value.repeatDays },
+    ],
+  });
   res.status(201).json({
     success: true,
     data: {
-      habit: toHabitSummary(habit),
-      history: buildHabitHistory(habit),
+      habit: toHabitSummary(habit, value.startDate),
+      history: buildHabitHistory(habit, value.startDate),
     },
   });
 }
@@ -94,19 +122,32 @@ export async function getHabit(req, res) {
 }
 
 // PATCH /api/v1/habits/:id
+// A new goal or schedule applies from `date` (the user's today) on; earlier days keep the old one.
 export async function updateHabit(req, res) {
-  const habit = await findOwnHabit(req);
-  const { errors, value } = validateHabitPatch(req.body, habit);
-  failIfInvalid(errors);
+  let effectiveDate;
+  const habit = await changeOwnHabit(req, (h) => {
+    const { errors, value, effectiveDate: from } = validateHabitPatch(req.body, h);
+    failIfInvalid(errors);
+    effectiveDate = from;
 
-  Object.assign(habit, value);
-  await habit.save();
+    const goalChanged = GOAL_FIELDS.some((field) => value[field] !== undefined);
+    // Worked out before the update, so a habit saved without versions keeps its old goal for past days.
+    const versionsBefore = goalChanged ? habitVersions(h) : null;
+    Object.assign(h, value);
+    if (goalChanged) {
+      h.versions = addHabitVersion({ versions: versionsBefore }, from, {
+        targetValue: h.targetValue,
+        unit: h.unit,
+        repeatDays: h.repeatDays,
+      });
+    }
+  });
 
   res.json({
     success: true,
     data: {
-      habit: toHabitSummary(habit),
-      history: buildHabitHistory(habit),
+      habit: toHabitSummary(habit, effectiveDate),
+      history: buildHabitHistory(habit, effectiveDate),
     },
   });
 }
@@ -119,24 +160,33 @@ export async function deleteHabit(req, res) {
 }
 
 // POST /api/v1/habits/:id/progress
+// { value } sets the day's total and { delta } adds to it; a total of 0 clears the day.
+// Logging a day before the habit's start date moves the start back to that day.
 export async function recordHabitProgress(req, res) {
   const { errors, value } = validateHabitProgress(req.body);
   failIfInvalid(errors);
 
-  const habit = await findOwnHabit(req);
-  const existing = habit.logs.find((l) => l.date === value.date);
-  const currentVal = existing ? existing.value : 0;
-  const nextVal = value.delta !== undefined ? currentVal + value.delta : value.value;
+  const habit = await changeOwnHabit(req, (h) => {
+    const existing = h.logs.find((l) => l.date === value.date);
+    const currentVal = existing ? existing.value : 0;
+    const nextVal = value.delta !== undefined ? currentVal + value.delta : value.value;
 
-  if (nextVal <= 0) {
-    habit.logs = habit.logs.filter((l) => l.date !== value.date);
-  } else if (existing) {
-    existing.value = nextVal;
-  } else {
-    habit.logs.push({ date: value.date, value: nextVal });
-  }
+    if (nextVal <= 0) {
+      h.logs = h.logs.filter((l) => l.date !== value.date);
+    } else if (existing) {
+      existing.value = nextVal;
+    } else {
+      h.logs.push({ date: value.date, value: nextVal });
+    }
 
-  await habit.save();
+    if (nextVal > 0 && h.startDate && value.date < h.startDate) {
+      h.startDate = value.date;
+      const versions = habitVersions(h);
+      versions[0].from = value.date;
+      if (h.versions?.length) h.versions = versions;
+    }
+  });
+
   res.json({
     success: true,
     data: {
@@ -156,9 +206,9 @@ export async function dismissReminder(req, res) {
   }
 
   const trimmedDate = date.trim();
-  const habit = await findOwnHabit(req);
-  habit.dismissedReminderDate = trimmedDate;
-  await habit.save();
+  const habit = await changeOwnHabit(req, (h) => {
+    h.dismissedReminderDate = trimmedDate;
+  });
 
   res.json({ success: true, data: { habit: toHabitSummary(habit, trimmedDate) } });
 }

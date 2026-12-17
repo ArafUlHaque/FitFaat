@@ -492,6 +492,28 @@ before building the matching code.
   Playful Input and Choice Chip components; the "You'll add" card
   in Log a serving is built from a frame and Macro Line instances,
   not a component.
+- Habits (`/habits`) is built from the Today, New habit and Empty
+  screens. Not in Figma yet:
+  - the loading state (pale Skeleton tiles);
+  - Edit habit (the New habit dialog filled in, titled "Edit habit");
+    the New habit dialog also has a "Start from an idea" row of
+    Choice Chips and, for measured habits, an "Amount per tap" field;
+  - the Delete habit confirmation (a small dialog with Cancel and a
+    Dark "Delete habit" button);
+  - a "Not scheduled today" group under the tiles: those tiles have
+    a dashed Field Border, a cream fill and a "Log anyway" text button;
+  - the day editor in the history panel: the grid's days are buttons,
+    the picked day gets a thick ink outline, and under the stats a
+    Playful Input ("Total for Tue 15 Dec") and Save total, or Mark
+    done / Clear for a tick habit;
+  - a third Stat Box, Streak, with "Best 14" under the number;
+  - the Undo message: a dark ink bar at the bottom centre with a lime
+    Undo link and a close button, shown after each change;
+  - Undo next to Complete on a finished tick tile, and "+ 250 ml"
+    as a text button next to Complete on a finished measured tile.
+  The history grid starts each week on Monday with empty slots
+  before the first day, adds a "Not scheduled" cell (dashed outline)
+  and a "Before start" cell (pale track outline).
 - Workout sessions has no loading state, Add exercise pop-up,
   Discard confirmation or rest-finished state in Figma yet. The
   Activity pill and Add exercise are not linked in the prototype.

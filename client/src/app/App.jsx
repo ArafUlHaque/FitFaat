@@ -18,6 +18,7 @@ import CustomProgrammePage from "@/features/programmes/CustomProgrammePage.jsx";
 import NewProgrammePage from "@/features/programmes/NewProgrammePage.jsx";
 import ProgrammeDetailPage from "@/features/programmes/ProgrammeDetailPage.jsx";
 import ProgrammesPage from "@/features/programmes/ProgrammesPage.jsx";
+import HabitsPage from "@/features/habits/HabitsPage.jsx";
 import RecipesPage from "@/features/recipes/RecipesPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
 import { ALL_FEATURE_PAGES, PREMIUM_PAGE } from "./navigation.js";
@@ -41,6 +42,7 @@ const BUILT_PAGES = {
   weeklyReview: <WeeklyReviewPage />,
   recipes: <RecipesPage />,
   mealPlans: <MealPlansPage />,
+  habits: <HabitsPage />,
 };
 
 // "/" is the landing page for visitors and the home hub once signed in (DESIGN.md → App Shell).
