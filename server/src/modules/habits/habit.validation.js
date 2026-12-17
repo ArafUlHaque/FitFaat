@@ -1,4 +1,4 @@
-import { HABIT_TYPES, isValidISODate, todayLocalISO, WEEKDAYS } from "./habit.rules.js";
+import { addDays, HABIT_TYPES, isValidISODate, todayLocalISO, WEEKDAYS } from "./habit.rules.js";
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -8,6 +8,31 @@ const isPositiveNumber = (n, max = 100000) =>
   typeof n === "number" && Number.isFinite(n) && n > 0 && n <= max;
 const isNonNegativeNumber = (n, max = 100000) =>
   typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= max;
+
+// A calendar date the user picked, at most one day ahead of the server's own date
+// (the user's time zone can be ahead of the server's). Returns the trimmed date or null.
+function parseUserDate(raw, field, errors, now, label = "date") {
+  if (!isValidISODate(raw)) {
+    errors[field] = `${label} must be a valid calendar date in YYYY-MM-DD format`;
+    return null;
+  }
+  const date = raw.trim();
+  if (date > addDays(todayLocalISO(now), 1)) {
+    errors[field] = `${label} can't be in the future`;
+    return null;
+  }
+  return date;
+}
+
+// The "+" amount for a measurable habit: null (let the app choose) or a number above zero.
+function parseQuickAdd(raw, errors) {
+  if (raw === null || raw === "") return null;
+  if (!isPositiveNumber(raw, 100000)) {
+    errors.quickAddAmount = "Quick add amount must be a number greater than zero";
+    return null;
+  }
+  return raw;
+}
 
 function parseRepeatDays(raw, errors) {
   if (
@@ -30,7 +55,7 @@ function parseReminderTime(raw, errors) {
   return raw.trim();
 }
 
-export function validateHabit(body = {}) {
+export function validateHabit(body = {}, now = new Date()) {
   const errors = {};
 
   if (!isText(body.name, 1, 60)) {
@@ -86,6 +111,18 @@ export function validateHabit(body = {}) {
     }
   }
 
+  let quickAddAmount = null;
+  if (body.quickAddAmount !== undefined) {
+    const parsed = parseQuickAdd(body.quickAddAmount, errors);
+    if (goalType === "measurable") quickAddAmount = parsed;
+  }
+
+  // The user's own "today", so the first day of the history matches their calendar.
+  let startDate = todayLocalISO(now);
+  if (body.startDate !== undefined) {
+    startDate = parseUserDate(body.startDate, "startDate", errors, now, "startDate") ?? startDate;
+  }
+
   return {
     errors,
     value: {
@@ -93,15 +130,18 @@ export function validateHabit(body = {}) {
       goalType,
       targetValue,
       unit,
+      quickAddAmount,
       repeatDays,
       reminderEnabled,
       reminderTime,
+      startDate,
     },
   };
 }
 
 // Partial validation for PATCH /api/v1/habits/:id. Only validates and returns supplied fields.
-export function validateHabitPatch(body = {}, existingHabit = {}) {
+// `date` (optional) is the user's day the change applies from; earlier days keep the old goal.
+export function validateHabitPatch(body = {}, existingHabit = {}, now = new Date()) {
   const errors = {};
   const updates = {};
 
@@ -118,6 +158,7 @@ export function validateHabitPatch(body = {}, existingHabit = {}) {
     "repeatDays",
     "reminderEnabled",
     "reminderTime",
+    "quickAddAmount",
   ];
   const providedKeys = allowedFields.filter((key) => body[key] !== undefined);
   if (providedKeys.length === 0) {
@@ -194,16 +235,27 @@ export function validateHabitPatch(body = {}, existingHabit = {}) {
     }
   }
 
-  return { errors, value: updates };
+  if (body.quickAddAmount !== undefined) {
+    updates.quickAddAmount = parseQuickAdd(body.quickAddAmount, errors);
+  }
+  // A tick habit has no amount to add.
+  if (nextGoalType === "completion" && existingHabit.quickAddAmount != null) {
+    updates.quickAddAmount = null;
+  }
+
+  let effectiveDate = todayLocalISO(now);
+  if (body.date !== undefined) {
+    effectiveDate = parseUserDate(body.date, "date", errors, now) ?? effectiveDate;
+  }
+
+  return { errors, value: updates, effectiveDate };
 }
 
-export function validateHabitProgress(body = {}) {
+export function validateHabitProgress(body = {}, now = new Date()) {
   const errors = {};
 
-  const date = body.date === undefined ? todayLocalISO() : body.date;
-  if (!isValidISODate(date)) {
-    errors.date = "date must be a valid calendar date in YYYY-MM-DD format";
-  }
+  const date = body.date === undefined ? todayLocalISO(now) : body.date;
+  parseUserDate(date, "date", errors, now);
 
   const hasValue = body.value !== undefined;
   const hasDelta = body.delta !== undefined;
@@ -219,7 +271,7 @@ export function validateHabitProgress(body = {}) {
   return {
     errors,
     value: {
-      date: typeof date === "string" ? date.trim() : todayLocalISO(),
+      date: typeof date === "string" ? date.trim() : todayLocalISO(now),
       value: hasValue ? body.value : undefined,
       delta: hasDelta ? body.delta : undefined,
     },
