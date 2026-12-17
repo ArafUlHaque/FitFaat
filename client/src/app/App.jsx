@@ -11,6 +11,8 @@ import ExerciseDetailPage from "@/features/exercises/ExerciseDetailPage.jsx";
 import ExerciseLibraryPage from "@/features/exercises/ExerciseLibraryPage.jsx";
 import HubPage from "@/features/hub/HubPage.jsx";
 import LandingPage from "@/features/landing/LandingPage.jsx";
+import MealPlansPage from "@/features/meal-plans/MealPlansPage.jsx";
+import ShoppingListPage from "@/features/meal-plans/ShoppingListPage.jsx";
 import MeasurementsPage from "@/features/measurements/MeasurementsPage.jsx";
 import CustomProgrammePage from "@/features/programmes/CustomProgrammePage.jsx";
 import NewProgrammePage from "@/features/programmes/NewProgrammePage.jsx";
@@ -39,6 +41,7 @@ const BUILT_PAGES = {
   workouts: <WorkoutsPage />,
   weeklyReview: <WeeklyReviewPage />,
   recipes: <RecipesPage />,
+  mealPlans: <MealPlansPage />,
   habits: <HabitsPage />,
 };
 
@@ -81,6 +84,7 @@ export default function App() {
             <Route path="/programmes/new" element={<NewProgrammePage />} />
             <Route path="/programmes/custom" element={<CustomProgrammePage />} />
             <Route path="/programmes/:id" element={<ProgrammeDetailPage />} />
+            <Route path="/meal-plans/shopping-lists/:id" element={<ShoppingListPage />} />
             <Route path={PREMIUM_PAGE.path} element={<FeaturePlaceholderPage page={PREMIUM_PAGE} />} />
           </Route>
 
