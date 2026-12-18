@@ -1,5 +1,6 @@
 import { ApiError } from "../../utils/ApiError.js";
 import { Subscription } from "../subscriptions/subscription.model.js";
+import { checkIsPremium } from "../subscriptions/subscription.service.js";
 import { WorkoutSession } from "../workouts/workout.model.js";
 import { Programme } from "../programmes/programme.model.js";
 import { MeasurementLog } from "../measurements/measurement.model.js";
@@ -75,23 +76,7 @@ export function resolveWeekWindow(rawWeekStart) {
   };
 }
 
-export async function checkIsPremium(userId) {
-  const now = new Date();
-  await Subscription.updateMany(
-    { userId, status: "active", endDate: { $lt: now } },
-    { $set: { status: "expired" } },
-  );
-
-  const activeSub = await Subscription.findOne({
-    userId,
-    status: "active",
-    endDate: { $gte: now },
-  })
-    .sort({ endDate: -1 })
-    .lean();
-
-  return Boolean(activeSub);
-}
+export { checkIsPremium };
 
 function scoreToEffortLabel(score) {
   if (score === null) return null;

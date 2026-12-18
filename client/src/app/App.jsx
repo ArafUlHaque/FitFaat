@@ -28,6 +28,7 @@ import FinishSummaryPage from "@/features/workouts/FinishSummaryPage.jsx";
 import WorkoutSessionPage from "@/features/workouts/WorkoutSessionPage.jsx";
 import WorkoutsPage from "@/features/workouts/WorkoutsPage.jsx";
 import WeeklyReviewPage from "@/features/weekly-review/WeeklyReviewPage.jsx";
+import PremiumPage from "@/features/premium/PremiumPage.jsx";
 
 // The component gallery is loaded only in development, so it never ships to users.
 const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : null;
@@ -85,7 +86,7 @@ export default function App() {
             <Route path="/programmes/custom" element={<CustomProgrammePage />} />
             <Route path="/programmes/:id" element={<ProgrammeDetailPage />} />
             <Route path="/meal-plans/shopping-lists/:id" element={<ShoppingListPage />} />
-            <Route path={PREMIUM_PAGE.path} element={<FeaturePlaceholderPage page={PREMIUM_PAGE} />} />
+            <Route path={PREMIUM_PAGE.path} element={<PremiumPage />} />
           </Route>
 
           {/* Component gallery for checking the kit against Figma. Development builds only. */}

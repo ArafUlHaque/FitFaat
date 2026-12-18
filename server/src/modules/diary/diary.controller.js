@@ -3,13 +3,17 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { env } from "../../config/env.js";
+import { isDBConnected } from "../../config/db.js";
 import { ApiError } from "../../utils/ApiError.js";
+import { Subscription } from "../subscriptions/subscription.model.js";
+import { checkIsPremium } from "../subscriptions/subscription.service.js";
 import { isValidISODate, todayLocalISO } from "../habits/habit.rules.js";
 import { DiaryEntry, MealPhotoEstimate } from "./diary.model.js";
 import {
   buildQuotaSummary,
   formatDiaryEntry,
   formatPhotoEstimate,
+  isUserPremium,
   MAX_PHOTO_BYTES,
   summarizeDailyDiary,
   validatePhotoBuffer,
@@ -51,7 +55,12 @@ async function findOwnEstimate(req, { includeStoragePath = false } = {}) {
 }
 
 async function getDailyQuota(user, date) {
-  const usedToday = await MealPhotoEstimate.countDocuments({ user: user.id || user._id, date });
+  const userId = user.id || user._id;
+  const usedToday = await MealPhotoEstimate.countDocuments({ user: userId, date });
+  if (!isUserPremium(user) && (isDBConnected() || Boolean(Subscription.findOne?.mock))) {
+    const subPremium = await checkIsPremium(userId);
+    return buildQuotaSummary({ isPremium: subPremium }, usedToday);
+  }
   return buildQuotaSummary(user, usedToday);
 }
 

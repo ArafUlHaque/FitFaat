@@ -12,7 +12,7 @@ const subscriptionSchema = new mongoose.Schema(
     packageId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Package",
-      required: true,
+      default: null,
     },
     transactionId: {
       type: mongoose.Schema.Types.ObjectId,

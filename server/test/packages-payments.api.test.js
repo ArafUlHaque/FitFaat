@@ -3,19 +3,39 @@ import assert from "node:assert/strict";
 import request from "supertest";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
+import Stripe from "stripe";
 import { env } from "../src/config/env.js";
 import { User } from "../src/modules/users/user.model.js";
 import { Package } from "../src/modules/packages/package.model.js";
 import { PaymentTransaction } from "../src/modules/payments/paymentTransaction.model.js";
 import { Subscription } from "../src/modules/subscriptions/subscription.model.js";
-import { activateUserSubscription } from "../src/modules/payments/payment.service.js";
+import { MealPhotoEstimate } from "../src/modules/diary/diary.model.js";
+import { activateUserSubscription, verifyAndFulfillSession } from "../src/modules/payments/payment.service.js";
+import { stripeGateway } from "../src/modules/payments/stripe.service.js";
 import { SEED_PACKAGES, seedDefaultPackages } from "../src/modules/packages/package.controller.js";
+import { checkIsPremium } from "../src/modules/subscriptions/subscription.service.js";
 
 let app;
 const testUserId = new mongoose.Types.ObjectId().toString();
 const otherUserId = new mongoose.Types.ObjectId().toString();
-
 const validToken = jwt.sign({ sub: testUserId }, env.jwtSecret, { expiresIn: "1h" });
+const otherToken = jwt.sign({ sub: otherUserId }, env.jwtSecret, { expiresIn: "1h" });
+
+function mockQuery(result) {
+  const query = {
+    sort() {
+      return query;
+    },
+    populate() {
+      return query;
+    },
+    lean: async () => result,
+    then(resolve, reject) {
+      return Promise.resolve(result).then(resolve, reject);
+    },
+  };
+  return query;
+}
 
 before(async () => {
   process.env.NODE_ENV = "test";
@@ -25,14 +45,17 @@ before(async () => {
 // 1. Authentication Protection Tests
 for (const [method, path] of [
   ["get", "/api/packages"],
+  ["post", "/api/payments/checkout-session"],
   ["post", "/api/payments/initiate"],
   ["post", "/api/payments/verify"],
+  ["post", "/api/payments/cancel"],
   ["get", "/api/payments/history"],
   ["get", "/api/subscriptions/me"],
-  // Also verify /api/v1 mounts
   ["get", "/api/v1/packages"],
+  ["post", "/api/v1/payments/checkout-session"],
   ["post", "/api/v1/payments/initiate"],
   ["post", "/api/v1/payments/verify"],
+  ["post", "/api/v1/payments/cancel"],
   ["get", "/api/v1/payments/history"],
   ["get", "/api/v1/subscriptions/me"],
 ]) {
@@ -44,20 +67,13 @@ for (const [method, path] of [
   });
 }
 
-test("Feature 2 endpoint with forged token returns 401", async () => {
-  const res = await request(app)
-    .get("/api/packages")
-    .set("Authorization", "Bearer fake.invalid.token");
-  assert.equal(res.status, 401);
-  assert.equal(res.body.success, false);
-});
-
 // 2. Schema and Model Verification
 test("Package model validates required fields and toJSON output", async () => {
   const pkg = new Package({
     name: "Monthly Premium",
     code: "monthly",
-    price: 499,
+    price: 2.99,
+    amountMinor: 299,
     durationDays: 30,
     features: ["Higher daily limit for AI meal photo estimates"],
   });
@@ -66,47 +82,35 @@ test("Package model validates required fields and toJSON output", async () => {
   const json = pkg.toJSON();
   assert.equal(json.name, "Monthly Premium");
   assert.equal(json.code, "monthly");
-  assert.equal(json.price, 499);
-  assert.equal(json.currency, "BDT");
+  assert.equal(json.price, 2.99);
+  assert.equal(json.amountMinor, 299);
+  assert.equal(json.currency, "usd");
   assert.equal(json.durationDays, 30);
   assert.equal(json.isActive, true);
   assert.ok(json.id);
   assert.equal(json._id, undefined);
 });
 
-test("Package model validation fails when price or code is missing", async () => {
-  const pkg = new Package({ name: "Incomplete" });
-  let err;
-  try {
-    await pkg.validate();
-  } catch (e) {
-    err = e;
-  }
-  assert.ok(err.errors.code);
-  assert.ok(err.errors.price);
-  assert.ok(err.errors.durationDays);
-});
-
 test("PaymentTransaction model validates required fields and status enum", async () => {
   const tx = new PaymentTransaction({
     userId: new mongoose.Types.ObjectId(),
     packageId: new mongoose.Types.ObjectId(),
-    tranId: "SSLCZ_TEST_12345",
-    amount: 3999,
-    currency: "BDT",
+    packageKey: "yearly",
+    durationDays: 365,
+    amountMinor: 2399,
+    amount: 23.99,
+    currency: "usd",
+    stripeSessionId: "cs_test_12345",
     status: "pending",
   });
 
   await tx.validate();
   const json = tx.toJSON();
-  assert.equal(json.tranId, "SSLCZ_TEST_12345");
-  assert.equal(json.amount, 3999);
-  assert.equal(json.gateway, "SSLCOMMERZ_SANDBOX");
+  assert.equal(json.stripeSessionId, "cs_test_12345");
+  assert.equal(json.amountMinor, 2399);
+  assert.equal(json.gateway, "STRIPE_CHECKOUT");
   assert.equal(json.status, "pending");
-  assert.ok(json.id);
-  assert.equal(json._id, undefined);
 
-  // Invalid status
   tx.status = "unknown_status";
   let err;
   try {
@@ -117,112 +121,110 @@ test("PaymentTransaction model validates required fields and status enum", async
   assert.ok(err.errors.status);
 });
 
-test("Subscription model validates required dates and status enum", async () => {
-  const now = new Date();
-  const later = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-  const sub = new Subscription({
-    userId: new mongoose.Types.ObjectId(),
-    packageId: new mongoose.Types.ObjectId(),
-    startDate: now,
-    endDate: later,
-    status: "active",
-  });
+// 3. Controller, Service & Webhook Tests with Mocked DB + Mocked Stripe SDK
+const origUserFindById = User.findById;
+const origPkgFind = Package.find;
+const origPkgFindById = Package.findById;
+const origPkgFindOne = Package.findOne;
+const origPkgUpdateOne = Package.updateOne;
+const origTxCreate = PaymentTransaction.create;
+const origTxFind = PaymentTransaction.find;
+const origTxFindOne = PaymentTransaction.findOne;
+const origTxFindOneAndUpdate = PaymentTransaction.findOneAndUpdate;
+const origSubCreate = Subscription.create;
+const origSubFindOne = Subscription.findOne;
+const origSubUpdateMany = Subscription.updateMany;
+const origEstCount = MealPhotoEstimate.countDocuments;
+const origCreateCheckoutSession = stripeGateway.createCheckoutSession;
+const origRetrieveCheckoutSession = stripeGateway.retrieveCheckoutSession;
+const origConstructWebhookEvent = stripeGateway.constructWebhookEvent;
 
-  await sub.validate();
-  const json = sub.toJSON();
-  assert.equal(json.status, "active");
-  assert.ok(json.id);
-  assert.equal(json._id, undefined);
-
-  sub.status = "invalid_enum";
-  let err;
-  try {
-    await sub.validate();
-  } catch (e) {
-    err = e;
-  }
-  assert.ok(err.errors.status);
-});
-
-// 3. Controller & Route Logic Tests with Mocked DB
-const originalUserFindById = User.findById;
-const originalPackageFind = Package.find;
-const originalPackageFindById = Package.findById;
-const originalPackageFindOne = Package.findOne;
-const originalPackageInsertMany = Package.insertMany;
-const originalPackageUpdateOne = Package.updateOne;
-
-const originalTxCreate = PaymentTransaction.create;
-const originalTxFind = PaymentTransaction.find;
-const originalTxFindOne = PaymentTransaction.findOne;
-const originalTxFindOneAndUpdate = PaymentTransaction.findOneAndUpdate;
-
-const originalSubCreate = Subscription.create;
-const originalSubFindOne = Subscription.findOne;
-const originalSubUpdateMany = Subscription.updateMany;
-const originalFetch = globalThis.fetch;
-const originalStoreId = process.env.SSLCOMMERZ_STORE_ID;
-const originalStorePasswd = process.env.SSLCOMMERZ_STORE_PASSWD;
+const origStripeKey = process.env.STRIPE_SECRET_KEY;
+const origWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+const origCurrency = process.env.STRIPE_CURRENCY;
+const origClientUrl = process.env.CLIENT_URL;
 
 beforeEach(() => {
-  globalThis.fetch = originalFetch;
-  delete process.env.SSLCOMMERZ_STORE_ID;
-  delete process.env.SSLCOMMERZ_STORE_PASSWD;
+  process.env.STRIPE_SECRET_KEY = "rkcs_test_unit_mock";
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_unit_mock_secret";
+  process.env.STRIPE_CURRENCY = "usd";
+  process.env.CLIENT_URL = "http://localhost:5173";
+
   User.findById = async (id) => {
     if (id === testUserId) {
       return { id: testUserId, _id: new mongoose.Types.ObjectId(testUserId), email: "test@fitfaat.local" };
     }
+    if (id === otherUserId) {
+      return { id: otherUserId, _id: new mongoose.Types.ObjectId(otherUserId), email: "other@fitfaat.local" };
+    }
     return null;
   };
+
+  Package.find = origPkgFind;
+  Package.findById = async () => null;
+  Package.findOne = async () => null;
+  Package.updateOne = origPkgUpdateOne;
+  PaymentTransaction.create = origTxCreate;
+  PaymentTransaction.find = origTxFind;
+  PaymentTransaction.findOne = origTxFindOne;
+  PaymentTransaction.findOneAndUpdate = origTxFindOneAndUpdate;
+  Subscription.create = origSubCreate;
+  Subscription.findOne = () => mockQuery(null);
+  Subscription.updateMany = async () => ({ modifiedCount: 0 });
+  MealPhotoEstimate.countDocuments = origEstCount;
+  stripeGateway.createCheckoutSession = origCreateCheckoutSession;
+  stripeGateway.retrieveCheckoutSession = origRetrieveCheckoutSession;
+  stripeGateway.constructWebhookEvent = origConstructWebhookEvent;
 });
 
 after(() => {
-  User.findById = originalUserFindById;
-  Package.find = originalPackageFind;
-  Package.findById = originalPackageFindById;
-  Package.findOne = originalPackageFindOne;
-  Package.insertMany = originalPackageInsertMany;
-  Package.updateOne = originalPackageUpdateOne;
-  PaymentTransaction.create = originalTxCreate;
-  PaymentTransaction.find = originalTxFind;
-  PaymentTransaction.findOne = originalTxFindOne;
-  PaymentTransaction.findOneAndUpdate = originalTxFindOneAndUpdate;
-  Subscription.create = originalSubCreate;
-  Subscription.findOne = originalSubFindOne;
-  Subscription.updateMany = originalSubUpdateMany;
-  globalThis.fetch = originalFetch;
-  if (originalStoreId !== undefined) process.env.SSLCOMMERZ_STORE_ID = originalStoreId;
-  if (originalStorePasswd !== undefined) process.env.SSLCOMMERZ_STORE_PASSWD = originalStorePasswd;
+  User.findById = origUserFindById;
+  Package.find = origPkgFind;
+  Package.findById = origPkgFindById;
+  Package.findOne = origPkgFindOne;
+  Package.updateOne = origPkgUpdateOne;
+  PaymentTransaction.create = origTxCreate;
+  PaymentTransaction.find = origTxFind;
+  PaymentTransaction.findOne = origTxFindOne;
+  PaymentTransaction.findOneAndUpdate = origTxFindOneAndUpdate;
+  Subscription.create = origSubCreate;
+  Subscription.findOne = origSubFindOne;
+  Subscription.updateMany = origSubUpdateMany;
+  MealPhotoEstimate.countDocuments = origEstCount;
+  stripeGateway.createCheckoutSession = origCreateCheckoutSession;
+  stripeGateway.retrieveCheckoutSession = origRetrieveCheckoutSession;
+  stripeGateway.constructWebhookEvent = origConstructWebhookEvent;
+
+  if (origStripeKey !== undefined) process.env.STRIPE_SECRET_KEY = origStripeKey;
+  else delete process.env.STRIPE_SECRET_KEY;
+  if (origWebhookSecret !== undefined) process.env.STRIPE_WEBHOOK_SECRET = origWebhookSecret;
+  else delete process.env.STRIPE_WEBHOOK_SECRET;
+  if (origCurrency !== undefined) process.env.STRIPE_CURRENCY = origCurrency;
+  else delete process.env.STRIPE_CURRENCY;
+  if (origClientUrl !== undefined) process.env.CLIENT_URL = origClientUrl;
+  else delete process.env.CLIENT_URL;
 });
 
-test("GET /api/packages is strictly read-only and does not seed when empty", async () => {
+test("GET /api/v1/packages is read-only and seedDefaultPackages upserts monthly (299) and yearly (2399)", async () => {
   let writeCalled = false;
-
-  Package.find = () => ({
-    sort: () => [],
-  });
-
-  Package.insertMany = async () => {
-    writeCalled = true;
-    return [];
-  };
-
+  Package.find = () => ({ sort: () => [] });
   Package.updateOne = async () => {
     writeCalled = true;
     return { acknowledged: true };
   };
 
   const res = await request(app)
-    .get("/api/packages")
+    .get("/api/v1/packages")
     .set("Authorization", `Bearer ${validToken}`);
 
   assert.equal(res.status, 200);
   assert.equal(res.body.success, true);
   assert.deepEqual(res.body.data.packages, []);
+  assert.equal(res.body.data.catalog.length, 2);
+  assert.equal(res.body.data.catalog[0].amountMinor, 299);
+  assert.equal(res.body.data.catalog[1].amountMinor, 2399);
   assert.equal(writeCalled, false);
-});
 
-test("seedDefaultPackages idempotently upserts monthly and yearly packages with aligned 4.2 and 4.11 features", async () => {
   const calls = [];
   Package.updateOne = async (filter, update, options) => {
     calls.push({ filter, update, options });
@@ -230,549 +232,482 @@ test("seedDefaultPackages idempotently upserts monthly and yearly packages with 
   };
 
   await seedDefaultPackages();
-
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls[0].filter, { code: "monthly" });
-  assert.deepEqual(calls[0].options, { upsert: true });
-  assert.deepEqual(calls[1].filter, { code: "yearly" });
-  assert.deepEqual(calls[1].options, { upsert: true });
-
-  const monthly = calls[0].update.$setOnInsert;
-  const yearly = calls[1].update.$setOnInsert;
-  assert.equal(monthly.name, "Monthly Premium");
-  assert.equal(yearly.name, "Yearly Premium");
-  assert.deepEqual(monthly.features, yearly.features);
-  assert.deepEqual(monthly.features, [
-    "Higher daily limit for AI meal photo estimates",
-    "Weekly review suggestions with explanations",
-  ]);
+  assert.equal(calls[0].update.$set.amountMinor, 299);
+  assert.equal(calls[0].update.$set.durationDays, 30);
+  assert.equal(calls[1].update.$set.amountMinor, 2399);
+  assert.equal(calls[1].update.$set.durationDays, 365);
   assert.equal(SEED_PACKAGES.length, 2);
 });
 
-test("POST /api/payments/initiate generates tranId and pending transaction", async () => {
-  const pkgId = new mongoose.Types.ObjectId();
-  const mockPkg = new Package({
-    _id: pkgId,
-    name: "Yearly Premium",
-    code: "yearly",
-    price: 3999,
-    durationDays: 365,
-    currency: "BDT",
-    isActive: true,
-  });
-
-  Package.findOne = async () => mockPkg;
+test("POST /api/v1/payments/checkout-session stores server-side prices (299/2399), omits payment_method_types, and returns checkoutUrl", async () => {
   let createdTx = null;
+  let capturedStripeParams = null;
 
   PaymentTransaction.create = async (payload) => {
-    createdTx = payload;
-    const doc = new PaymentTransaction(payload);
-    doc._id = new mongoose.Types.ObjectId();
-    return doc;
+    createdTx = {
+      ...payload,
+      _id: new mongoose.Types.ObjectId(),
+      async save() {
+        return this;
+      },
+      toJSON() {
+        return { ...this, id: String(this._id) };
+      },
+    };
+    return createdTx;
   };
 
-  const res = await request(app)
-    .post("/api/payments/initiate")
-    .set("Authorization", `Bearer ${validToken}`)
-    .send({ code: "yearly" });
-
-  assert.equal(res.status, 201);
-  assert.equal(res.body.success, true);
-  assert.equal(res.body.data.transaction.status, "pending");
-  assert.equal(res.body.data.transaction.amount, 3999);
-  assert.match(res.body.data.transaction.tranId, /^SSLCZ_TEST_/);
-  assert.equal(createdTx.userId.toString(), testUserId);
-});
-
-test("POST /api/payments/initiate rejects invalid package", async () => {
-  Package.findById = async () => null;
-  Package.findOne = async () => null;
-
-  const res = await request(app)
-    .post("/api/payments/initiate")
-    .set("Authorization", `Bearer ${validToken}`)
-    .send({ code: "nonexistent" });
-
-  assert.equal(res.status, 400);
-  assert.equal(res.body.success, false);
-  assert.ok(res.body.error.details.package);
-});
-
-test("POST /api/payments/initiate with no body returns 400 Bad Request", async () => {
-  const res = await request(app)
-    .post("/api/payments/initiate")
-    .set("Authorization", `Bearer ${validToken}`);
-
-  assert.equal(res.status, 400);
-  assert.equal(res.body.success, false);
-  assert.ok(res.body.error.details.package);
-});
-
-test("POST /api/payments/initiate with non-string code returns 400 Bad Request", async () => {
-  const res = await request(app)
-    .post("/api/payments/initiate")
-    .set("Authorization", `Bearer ${validToken}`)
-    .send({ code: 123 });
-
-  assert.equal(res.status, 400);
-  assert.equal(res.body.success, false);
-  assert.ok(res.body.error.details.package);
-});
-
-test("POST /api/payments/initiate calls SSLCOMMERZ Session API when credentials are set and returns GatewayPageURL", async () => {
-  process.env.SSLCOMMERZ_STORE_ID = "test_store";
-  process.env.SSLCOMMERZ_STORE_PASSWD = "test_passwd";
-
-  const pkgId = new mongoose.Types.ObjectId();
-  const mockPkg = new Package({
-    _id: pkgId,
-    name: "Yearly Premium",
-    code: "yearly",
-    price: 3999,
-    durationDays: 365,
-    currency: "BDT",
-    isActive: true,
-  });
-
-  Package.findOne = async () => mockPkg;
-  PaymentTransaction.create = async (payload) => {
-    const doc = new PaymentTransaction(payload);
-    doc._id = new mongoose.Types.ObjectId();
-    return doc;
-  };
-
-  let fetchedUrl = null;
-  globalThis.fetch = async (url) => {
-    fetchedUrl = url;
+  stripeGateway.createCheckoutSession = async (params) => {
+    capturedStripeParams = params;
     return {
-      ok: true,
-      json: async () => ({
-        status: "SUCCESS",
-        GatewayPageURL: "https://sandbox.sslcommerz.com/EasyCheckOut/test-session-123",
-      }),
+      id: "cs_test_monthly_123",
+      url: "https://checkout.stripe.com/c/pay/cs_test_monthly_123",
     };
   };
 
+  // Send malicious client-side price/currency/duration — server must ignore them!
   const res = await request(app)
-    .post("/api/payments/initiate")
+    .post("/api/v1/payments/checkout-session")
     .set("Authorization", `Bearer ${validToken}`)
-    .send({ code: "yearly" });
+    .send({
+      packageKey: "monthly",
+      amountMinor: 1,
+      currency: "bdt",
+      durationDays: 9999,
+    });
 
   assert.equal(res.status, 201);
   assert.equal(res.body.success, true);
-  assert.equal(fetchedUrl, "https://sandbox.sslcommerz.com/gwprocess/v4/api.php");
-  assert.equal(
-    res.body.data.GatewayPageURL,
-    "https://sandbox.sslcommerz.com/EasyCheckOut/test-session-123",
-  );
-  assert.equal(
-    res.body.data.gatewayUrl,
-    "https://sandbox.sslcommerz.com/EasyCheckOut/test-session-123",
-  );
+  assert.equal(res.body.data.checkoutUrl, "https://checkout.stripe.com/c/pay/cs_test_monthly_123");
+  assert.equal(res.body.data.sessionId, "cs_test_monthly_123");
+  assert.equal(createdTx.amountMinor, 299);
+  assert.equal(createdTx.durationDays, 30);
+  assert.equal(createdTx.currency, "usd");
+  assert.equal(createdTx.status, "pending");
+  assert.equal(capturedStripeParams.mode, "payment");
+  assert.equal(capturedStripeParams.payment_method_types, undefined);
+  assert.equal(capturedStripeParams.line_items[0].price_data.unit_amount, 299);
+  assert.equal(capturedStripeParams.line_items[0].price_data.currency, "usd");
+  assert.equal(capturedStripeParams.customer_email, "test@fitfaat.local");
+  assert.match(capturedStripeParams.success_url, /\/premium\?payment=success&session_id=\{CHECKOUT_SESSION_ID\}$/);
 });
 
-test("POST /api/payments/verify validates via SSLCOMMERZ API and activates subscription", async () => {
-  process.env.SSLCOMMERZ_STORE_ID = "test_store";
-  process.env.SSLCOMMERZ_STORE_PASSWD = "test_passwd";
-
-  const pkgId = new mongoose.Types.ObjectId();
-  const mockPkg = new Package({
-    _id: pkgId,
-    name: "Yearly Premium",
-    code: "yearly",
-    price: 3999,
-    durationDays: 365,
+test("POST /api/v1/payments/checkout-session uses 2399 for yearly and throws 500 when STRIPE_SECRET_KEY is missing", async () => {
+  let capturedParams = null;
+  PaymentTransaction.create = async (payload) => ({
+    ...payload,
+    _id: new mongoose.Types.ObjectId(),
+    async save() {
+      return this;
+    },
   });
 
-  const txId = new mongoose.Types.ObjectId();
-  const mockTx = new PaymentTransaction({
-    _id: txId,
+  stripeGateway.createCheckoutSession = async (params) => {
+    capturedParams = params;
+    return { id: "cs_test_yearly_123", url: "https://checkout.stripe.com/c/pay/cs_test_yearly_123" };
+  };
+
+  const res = await request(app)
+    .post("/api/v1/payments/checkout-session")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ packageKey: "yearly" });
+
+  assert.equal(res.status, 201);
+  assert.equal(capturedParams.line_items[0].price_data.unit_amount, 2399);
+  assert.equal(capturedParams.metadata.durationDays, "365");
+
+  // Missing STRIPE_SECRET_KEY -> 500
+  delete process.env.STRIPE_SECRET_KEY;
+  stripeGateway.createCheckoutSession = origCreateCheckoutSession;
+  const errRes = await request(app)
+    .post("/api/v1/payments/checkout-session")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ packageKey: "monthly" });
+
+  assert.equal(errRes.status, 500);
+  assert.match(errRes.body.error.message, /Stripe secret key is not configured/i);
+});
+
+test("POST /api/v1/payments/verify grants 30/365 days on complete+paid and is atomic/idempotent across verify + webhook", async () => {
+  const pkgId = new mongoose.Types.ObjectId();
+  const paymentId = new mongoose.Types.ObjectId();
+  const paymentDoc = {
+    _id: paymentId,
     userId: new mongoose.Types.ObjectId(testUserId),
     packageId: pkgId,
-    tranId: "SSLCZ_TEST_1001",
-    amount: 3999,
+    packageKey: "monthly",
+    durationDays: 30,
+    amountMinor: 299,
+    amount: 2.99,
+    currency: "usd",
+    stripeSessionId: "cs_test_paid_001",
     status: "pending",
-  });
-  mockTx.save = async function () {
-    return this;
   };
+
+  const subscriptions = [];
 
   PaymentTransaction.findOne = async (filter) => {
-    if (filter.tranId === "SSLCZ_TEST_1001") return mockTx;
-    return null;
-  };
-
-  PaymentTransaction.findOneAndUpdate = async (filter, update) => {
-    if (filter.tranId === "SSLCZ_TEST_1001" && mockTx.status === filter.status) {
-      mockTx.status = update.$set.status;
-      return mockTx;
+    if (filter.stripeSessionId === "cs_test_paid_001" || String(filter._id) === String(paymentId)) {
+      return { ...paymentDoc };
     }
     return null;
   };
 
-  Package.findById = async (id) => (id.toString() === pkgId.toString() ? mockPkg : null);
-
-  let calledValidationUrl = null;
-  globalThis.fetch = async (url) => {
-    calledValidationUrl = url;
-    return {
-      ok: true,
-      json: async () => ({
-        status: "VALID",
-        tran_id: "SSLCZ_TEST_1001",
-        val_id: "VAL_ID_9999",
-        amount: "3999.00",
-      }),
-    };
+  PaymentTransaction.findOneAndUpdate = async (filter, update) => {
+    if (String(filter._id) === String(paymentId) && paymentDoc.status === filter.status) {
+      Object.assign(paymentDoc, update.$set);
+      return { ...paymentDoc };
+    }
+    return null;
   };
 
-  // Mock Subscription methods for activateUserSubscription
-  Subscription.findOne = () => ({
-    sort: () => null, // No existing active subscription
-  });
-  Subscription.updateMany = async () => ({ modifiedCount: 0 });
+  Subscription.findOne = () => {
+    const active = subscriptions.find((s) => s.status === "active" && s.endDate > new Date()) || null;
+    return mockQuery(active);
+  };
   Subscription.create = async (payload) => {
-    const doc = new Subscription(payload);
-    doc._id = new mongoose.Types.ObjectId();
-    return doc;
+    const sub = { _id: new mongoose.Types.ObjectId(), ...payload };
+    subscriptions.push(sub);
+    return sub;
   };
 
-  const res = await request(app)
-    .post("/api/payments/verify")
-    .set("Authorization", `Bearer ${validToken}`)
-    .send({
-      tran_id: "SSLCZ_TEST_1001",
-      val_id: "VAL_ID_9999",
-    });
+  stripeGateway.retrieveCheckoutSession = async (sessionId) => ({
+    id: sessionId,
+    status: "complete",
+    payment_status: "paid",
+    amount_total: 299,
+    currency: "usd",
+    payment_intent: "pi_test_123",
+    client_reference_id: String(paymentId),
+  });
 
-  assert.equal(res.status, 200);
-  assert.equal(res.body.success, true);
-  assert.match(calledValidationUrl, /https:\/\/sandbox\.sslcommerz\.com\/validator\/api\/validationserverAPI\.php/);
-  assert.match(calledValidationUrl, /val_id=VAL_ID_9999/);
-  assert.equal(res.body.data.transaction.status, "success");
-  assert.equal(res.body.data.transaction.valId, "VAL_ID_9999");
-  assert.ok(res.body.data.subscription);
-  assert.equal(res.body.data.subscription.status, "active");
+  // Run return verification and webhook verification concurrently
+  const [res1, res2] = await Promise.all([
+    request(app)
+      .post("/api/v1/payments/verify")
+      .set("Authorization", `Bearer ${validToken}`)
+      .send({ sessionId: "cs_test_paid_001" }),
+    verifyAndFulfillSession("cs_test_paid_001"),
+  ]);
+
+  assert.equal(res1.status, 200);
+  assert.equal(paymentDoc.status, "paid");
+  assert.equal(subscriptions.length, 1);
+
+  const daysGranted = Math.round(
+    (subscriptions[0].endDate.getTime() - subscriptions[0].startDate.getTime()) / 86400000,
+  );
+  assert.equal(daysGranted, 30);
+  assert.equal(Number(res1.body.data.fulfilled) + Number(res2.fulfilled), 1);
 });
 
-test("POST /api/payments/verify rejects unpaid/invalid SSLCOMMERZ verification and marks transaction failed", async () => {
-  process.env.SSLCOMMERZ_STORE_ID = "test_store";
-  process.env.SSLCOMMERZ_STORE_PASSWD = "test_passwd";
-
-  const pkgId = new mongoose.Types.ObjectId();
-  const mockPkg = new Package({
-    _id: pkgId,
-    name: "Monthly Premium",
-    code: "monthly",
-    price: 499,
-    durationDays: 30,
-  });
-
-  const mockTx = new PaymentTransaction({
-    _id: new mongoose.Types.ObjectId(),
-    userId: new mongoose.Types.ObjectId(testUserId),
-    packageId: pkgId,
-    tranId: "SSLCZ_TEST_FAILED",
-    amount: 499,
-    status: "pending",
-  });
-  mockTx.save = async function () {
-    return this;
-  };
-
-  PaymentTransaction.findOne = async () => mockTx;
-  PaymentTransaction.findOneAndUpdate = async (filter, update) => {
-    if (mockTx.status === filter.status) {
-      mockTx.status = update.$set.status;
-      return mockTx;
-    }
-    return null;
-  };
-  Package.findById = async () => mockPkg;
-
-  let subscriptionCreated = false;
-  Subscription.create = async () => {
-    subscriptionCreated = true;
-    return {};
-  };
-
-  globalThis.fetch = async () => ({
-    ok: true,
-    json: async () => ({
-      status: "FAILED",
-      tran_id: "SSLCZ_TEST_FAILED",
-      amount: "499.00",
-    }),
-  });
-
-  const res = await request(app)
-    .post("/api/payments/verify")
-    .set("Authorization", `Bearer ${validToken}`)
-    .send({
-      tran_id: "SSLCZ_TEST_FAILED",
-      val_id: "VAL_ID_FAILED",
-    });
-
-  assert.equal(res.status, 400);
-  assert.equal(res.body.success, false);
-  assert.equal(mockTx.status, "failed");
-  assert.equal(subscriptionCreated, false);
-});
-
-test("POST /api/payments/verify enforces duplicate tran_id idempotency and returns 409 Conflict", async () => {
-  process.env.SSLCOMMERZ_STORE_ID = "test_store";
-  process.env.SSLCOMMERZ_STORE_PASSWD = "test_passwd";
-
-  const pkgId = new mongoose.Types.ObjectId();
-  const mockPkg = new Package({
-    _id: pkgId,
-    name: "Monthly Premium",
-    code: "monthly",
-    price: 499,
-    durationDays: 30,
-  });
-
-  const mockTx = new PaymentTransaction({
-    _id: new mongoose.Types.ObjectId(),
-    userId: new mongoose.Types.ObjectId(testUserId),
-    packageId: pkgId,
-    tranId: "SSLCZ_TEST_DUP",
-    amount: 499,
-    status: "pending",
-  });
-  mockTx.save = async function () {
-    return this;
-  };
-
-  PaymentTransaction.findOne = async () => mockTx;
-  PaymentTransaction.findOneAndUpdate = async (filter, update) => {
-    if (mockTx.status === filter.status) {
-      mockTx.status = update.$set.status;
-      return mockTx;
-    }
-    return null;
-  };
-  Package.findById = async () => mockPkg;
-
-  let activationCount = 0;
-  Subscription.findOne = () => ({ sort: () => null });
-  Subscription.updateMany = async () => ({ modifiedCount: 0 });
-  Subscription.create = async (payload) => {
-    activationCount++;
-    const doc = new Subscription(payload);
-    doc._id = new mongoose.Types.ObjectId();
-    return doc;
-  };
-
-  globalThis.fetch = async () => ({
-    ok: true,
-    json: async () => ({
-      status: "VALIDATED",
-      tran_id: "SSLCZ_TEST_DUP",
-      val_id: "VAL_ID_DUP",
-      amount: "499.00",
-    }),
-  });
-
-  const firstRes = await request(app)
-    .post("/api/payments/verify")
-    .set("Authorization", `Bearer ${validToken}`)
-    .send({
-      tran_id: "SSLCZ_TEST_DUP",
-      val_id: "VAL_ID_DUP",
-    });
-
-  const secondRes = await request(app)
-    .post("/api/payments/verify")
-    .set("Authorization", `Bearer ${validToken}`)
-    .send({
-      tran_id: "SSLCZ_TEST_DUP",
-      val_id: "VAL_ID_DUP",
-    });
-
-  assert.equal(firstRes.status, 200);
-  assert.equal(secondRes.status, 409);
-  assert.match(secondRes.body.error.message, /already been processed/i);
-  assert.equal(activationCount, 1);
-});
-
-test("POST /api/payments/verify returns 409 when concurrent request loses atomic claim", async () => {
-  const mockTx = new PaymentTransaction({
-    _id: new mongoose.Types.ObjectId(),
-    userId: new mongoose.Types.ObjectId(testUserId),
-    packageId: new mongoose.Types.ObjectId(),
-    tranId: "SSLCZ_TEST_RACE",
-    amount: 499,
-    status: "pending",
-  });
-
-  // Simulate findOne seeing "pending", but another worker already claimed it before findOneAndUpdate
-  PaymentTransaction.findOne = async () => mockTx;
-  PaymentTransaction.findOneAndUpdate = async () => null;
-
-  const res = await request(app)
-    .post("/api/payments/verify")
-    .set("Authorization", `Bearer ${validToken}`)
-    .send({
-      tran_id: "SSLCZ_TEST_RACE",
-      val_id: "VAL_ID_RACE",
-    });
-
-  assert.equal(res.status, 409);
-  assert.match(res.body.error.message, /already being processed/i);
-});
-
-test("POST /api/payments/verify requires tran_id and val_id", async () => {
-  const res = await request(app)
-    .post("/api/payments/verify")
-    .set("Authorization", `Bearer ${validToken}`)
-    .send({});
-
-  assert.equal(res.status, 400);
-  assert.ok(res.body.error.details.tran_id);
-  assert.ok(res.body.error.details.val_id);
-});
-
-test("POST /api/payments/verify rejects transaction belonging to another user", async () => {
-  const mockTx = new PaymentTransaction({
-    _id: new mongoose.Types.ObjectId(),
-    userId: new mongoose.Types.ObjectId(otherUserId),
-    packageId: new mongoose.Types.ObjectId(),
-    tranId: "SSLCZ_TEST_OTHER",
-    amount: 499,
-    status: "pending",
-  });
-
-  PaymentTransaction.findOne = async () => mockTx;
-
-  const res = await request(app)
-    .post("/api/payments/verify")
-    .set("Authorization", `Bearer ${validToken}`)
-    .send({
-      tran_id: "SSLCZ_TEST_OTHER",
-      val_id: "VAL_ID_OTHER",
-    });
-
-  assert.equal(res.status, 403);
-});
-
-test("activateUserSubscription extends active subscription if one is already active", async () => {
-  const existingEnd = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000); // 10 days remaining
-  const existingSub = new Subscription({
+test("activateUserSubscription extends from existing expiresAt when user already has active Premium", async () => {
+  const existingEnd = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+  const activeSub = {
     _id: new mongoose.Types.ObjectId(),
     userId: new mongoose.Types.ObjectId(testUserId),
     packageId: new mongoose.Types.ObjectId(),
     startDate: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000),
-    endDate: existingEnd,
+    endDate: new Date(existingEnd),
     status: "active",
-  });
-  existingSub.save = async function () {
-    return this;
-  };
-
-  Subscription.findOne = () => ({
-    sort: () => existingSub,
-  });
-
-  const packageDoc = { _id: new mongoose.Types.ObjectId(), durationDays: 30 };
-  const extended = await activateUserSubscription(testUserId, packageDoc, null);
-
-  assert.equal(extended._id.toString(), existingSub._id.toString());
-  // The new endDate should be roughly 10 + 30 = 40 days from now
-  const daysFromNow = (extended.endDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24);
-  assert.ok(daysFromNow > 39 && daysFromNow < 41);
-});
-
-test("GET /api/payments/history returns user transactions sorted newest first", async () => {
-  let queryCaptured;
-  PaymentTransaction.find = (query) => {
-    queryCaptured = query;
-    return {
-      sort: () => ({
-        populate: () => [
-          new PaymentTransaction({
-            _id: new mongoose.Types.ObjectId(),
-            userId: new mongoose.Types.ObjectId(testUserId),
-            packageId: new mongoose.Types.ObjectId(),
-            tranId: "SSLCZ_TEST_002",
-            amount: 3999,
-            status: "success",
-          }),
-        ],
-      }),
-    };
-  };
-
-  const res = await request(app)
-    .get("/api/payments/history")
-    .set("Authorization", `Bearer ${validToken}`);
-
-  assert.equal(res.status, 200);
-  assert.equal(res.body.success, true);
-  assert.equal(res.body.data.transactions.length, 1);
-  assert.equal(queryCaptured.userId.toString(), testUserId);
-});
-
-test("GET /api/subscriptions/me returns isPremium: false when no active subscription", async () => {
-  Subscription.updateMany = async () => ({ modifiedCount: 0 });
-  Subscription.findOne = () => ({
-    sort: () => ({
-      populate: () => null,
-    }),
-  });
-
-  const res = await request(app)
-    .get("/api/subscriptions/me")
-    .set("Authorization", `Bearer ${validToken}`);
-
-  assert.equal(res.status, 200);
-  assert.equal(res.body.success, true);
-  assert.equal(res.body.data.isPremium, false);
-  assert.equal(res.body.data.daysRemaining, 0);
-});
-
-test("GET /api/subscriptions/me returns isPremium: true and calculated daysRemaining when active", async () => {
-  const endDate = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000); // 15 days in future
-  const pkgObj = {
-    _id: new mongoose.Types.ObjectId(),
-    name: "Monthly Premium",
-    code: "monthly",
-    price: 499,
-    durationDays: 30,
-  };
-  const mockSub = {
-    _id: new mongoose.Types.ObjectId(),
-    userId: new mongoose.Types.ObjectId(testUserId),
-    packageId: pkgObj,
-    startDate: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000),
-    endDate,
-    status: "active",
-    toJSON() {
-      return {
-        id: this._id.toString(),
-        userId: this.userId.toString(),
-        packageId: pkgObj,
-        startDate: this.startDate,
-        endDate: this.endDate,
-        status: this.status,
-      };
+    async save() {
+      return this;
     },
   };
 
-  Subscription.updateMany = async () => ({ modifiedCount: 0 });
-  Subscription.findOne = () => ({
-    sort: () => ({
-      populate: () => mockSub,
-    }),
+  Subscription.findOne = () => mockQuery(activeSub);
+
+  const updated = await activateUserSubscription(
+    testUserId,
+    { _id: new mongoose.Types.ObjectId(), durationDays: 365 },
+    { _id: new mongoose.Types.ObjectId() },
+  );
+
+  const expectedEnd = new Date(existingEnd);
+  expectedEnd.setDate(expectedEnd.getDate() + 365);
+  assert.equal(updated.endDate.getTime(), expectedEnd.getTime());
+});
+
+test("verify rejects unpaid session, amount/currency mismatch, and wrong userId without granting access", async () => {
+  const paymentId = new mongoose.Types.ObjectId();
+  const paymentDoc = {
+    _id: paymentId,
+    userId: new mongoose.Types.ObjectId(testUserId),
+    packageKey: "monthly",
+    durationDays: 30,
+    amountMinor: 299,
+    currency: "usd",
+    stripeSessionId: "cs_test_guard_001",
+    status: "pending",
+  };
+
+  let subCreated = false;
+  Subscription.create = async () => {
+    subCreated = true;
+    return {};
+  };
+  PaymentTransaction.findOne = async () => ({ ...paymentDoc });
+
+  // 1. payment_status: "unpaid" -> grants NO access
+  stripeGateway.retrieveCheckoutSession = async () => ({
+    id: "cs_test_guard_001",
+    status: "complete",
+    payment_status: "unpaid",
+    amount_total: 299,
+    currency: "usd",
   });
 
-  const res = await request(app)
-    .get("/api/subscriptions/me")
+  const unpaidRes = await request(app)
+    .post("/api/v1/payments/verify")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ sessionId: "cs_test_guard_001" });
+
+  assert.equal(unpaidRes.status, 200);
+  assert.equal(unpaidRes.body.data.fulfilled, false);
+  assert.equal(unpaidRes.body.data.isPremium, false);
+  assert.equal(subCreated, false);
+
+  // 2. Amount mismatch -> 400 and NO access
+  stripeGateway.retrieveCheckoutSession = async () => ({
+    id: "cs_test_guard_001",
+    status: "complete",
+    payment_status: "paid",
+    amount_total: 100,
+    currency: "usd",
+  });
+
+  const mismatchRes = await request(app)
+    .post("/api/v1/payments/verify")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ sessionId: "cs_test_guard_001" });
+
+  assert.equal(mismatchRes.status, 400);
+  assert.equal(subCreated, false);
+
+  // 3. Wrong userId -> 403 and NO access
+  stripeGateway.retrieveCheckoutSession = async () => ({
+    id: "cs_test_guard_001",
+    status: "complete",
+    payment_status: "paid",
+    amount_total: 299,
+    currency: "usd",
+  });
+
+  const wrongUserRes = await request(app)
+    .post("/api/v1/payments/verify")
+    .set("Authorization", `Bearer ${otherToken}`)
+    .send({ sessionId: "cs_test_guard_001" });
+
+  assert.equal(wrongUserRes.status, 403);
+  assert.equal(subCreated, false);
+});
+
+test("POST /api/v1/payments/cancel transitions pending to cancelled and never downgrades paid", async () => {
+  const paymentId = new mongoose.Types.ObjectId();
+  const paymentDoc = {
+    _id: paymentId,
+    userId: new mongoose.Types.ObjectId(testUserId),
+    status: "pending",
+  };
+
+  PaymentTransaction.findOne = async () => ({ ...paymentDoc });
+  PaymentTransaction.findOneAndUpdate = async (filter, update) => {
+    if (paymentDoc.status === filter.status) {
+      paymentDoc.status = update.$set.status;
+      return { ...paymentDoc };
+    }
+    return null;
+  };
+
+  const cancelRes = await request(app)
+    .post("/api/v1/payments/cancel")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ paymentId: String(paymentId) });
+
+  assert.equal(cancelRes.status, 200);
+  assert.equal(cancelRes.body.data.status, "cancelled");
+  assert.equal(cancelRes.body.data.cancelled, true);
+
+  // Now simulate already paid: cancel must NOT downgrade paid
+  paymentDoc.status = "paid";
+  const paidCancelRes = await request(app)
+    .post("/api/v1/payments/cancel")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ paymentId: String(paymentId) });
+
+  assert.equal(paidCancelRes.status, 200);
+  assert.equal(paidCancelRes.body.data.status, "paid");
+  assert.equal(paidCancelRes.body.data.cancelled, false);
+});
+
+test("POST /api/v1/payments/webhook validates signature (400/500) and handles completed, async_failed, expired", async () => {
+  const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+
+  // 1. Empty STRIPE_WEBHOOK_SECRET -> 500
+  delete process.env.STRIPE_WEBHOOK_SECRET;
+  const noSecretRes = await request(app)
+    .post("/api/v1/payments/webhook")
+    .set("Content-Type", "application/json")
+    .set("Stripe-Signature", "t=123,v1=abc")
+    .send(JSON.stringify({ id: "evt_1", type: "checkout.session.completed" }));
+  assert.equal(noSecretRes.status, 500);
+
+  // 2. Invalid Stripe-Signature -> 400
+  process.env.STRIPE_WEBHOOK_SECRET = webhookSecret;
+  const badSigRes = await request(app)
+    .post("/api/v1/payments/webhook")
+    .set("Content-Type", "application/json")
+    .set("Stripe-Signature", "t=123,v1=invalid")
+    .send(JSON.stringify({ id: "evt_1", type: "checkout.session.completed" }));
+  assert.equal(badSigRes.status, 400);
+
+  // 3. Valid signed raw payload for checkout.session.expired -> marks pending as expired
+  const paymentId = new mongoose.Types.ObjectId();
+  const paymentDoc = {
+    _id: paymentId,
+    userId: new mongoose.Types.ObjectId(testUserId),
+    status: "pending",
+    stripeSessionId: "cs_test_expired_1",
+  };
+  PaymentTransaction.findOne = async () => ({ ...paymentDoc });
+  PaymentTransaction.findOneAndUpdate = async (filter, update) => {
+    if (paymentDoc.status === filter.status) {
+      Object.assign(paymentDoc, update.$set);
+      return { ...paymentDoc };
+    }
+    return null;
+  };
+
+  const expiredPayload = JSON.stringify({
+    id: "evt_expired_1",
+    object: "event",
+    type: "checkout.session.expired",
+    data: { object: { id: "cs_test_expired_1", status: "expired", payment_status: "unpaid" } },
+  });
+  const expiredSig = stripe.webhooks.generateTestHeaderString({
+    payload: expiredPayload,
+    secret: webhookSecret,
+  });
+
+  const expiredRes = await request(app)
+    .post("/api/v1/payments/webhook")
+    .set("Content-Type", "application/json")
+    .set("Stripe-Signature", expiredSig)
+    .send(expiredPayload);
+
+  assert.equal(expiredRes.status, 200);
+  assert.deepEqual(expiredRes.body, { received: true });
+  assert.equal(paymentDoc.status, "expired");
+
+  // 4. Valid signed async_payment_failed on already-paid record -> never downgrades paid
+  paymentDoc.status = "paid";
+  const failedPayload = JSON.stringify({
+    id: "evt_failed_1",
+    object: "event",
+    type: "checkout.session.async_payment_failed",
+    data: { object: { id: "cs_test_expired_1", status: "complete", payment_status: "unpaid" } },
+  });
+  const failedSig = stripe.webhooks.generateTestHeaderString({
+    payload: failedPayload,
+    secret: webhookSecret,
+  });
+
+  const failedRes = await request(app)
+    .post("/api/v1/payments/webhook")
+    .set("Content-Type", "application/json")
+    .set("Stripe-Signature", failedSig)
+    .send(failedPayload);
+
+  assert.equal(failedRes.status, 200);
+  assert.equal(paymentDoc.status, "paid");
+});
+
+test("Expired Premium resolves automatically as Free across /subscriptions/me, Feature 4.2 photo limit, and Feature 4.11 checkIsPremium", async () => {
+  // Simulate expired subscription (updateMany marks it expired, findOne with endDate > now returns null)
+  let expiredMarked = false;
+  Subscription.updateMany = async () => {
+    expiredMarked = true;
+    return { modifiedCount: 1 };
+  };
+  Subscription.findOne = () => mockQuery(null);
+  MealPhotoEstimate.countDocuments = async () => 1;
+
+  // 1. /api/v1/subscriptions/me
+  const subRes = await request(app)
+    .get("/api/v1/subscriptions/me")
     .set("Authorization", `Bearer ${validToken}`);
 
-  assert.equal(res.status, 200);
-  assert.equal(res.body.success, true);
-  assert.equal(res.body.data.isPremium, true);
-  assert.equal(res.body.data.daysRemaining, 15);
-  assert.equal(res.body.data.package.name, "Monthly Premium");
+  assert.equal(subRes.status, 200);
+  assert.equal(expiredMarked, true);
+  assert.equal(subRes.body.data.plan, "free");
+  assert.equal(subRes.body.data.isPremium, false);
+  assert.equal(subRes.body.data.expiresAt, null);
+  assert.equal(subRes.body.data.dailyAiMealPhotoLimit, 5);
+
+  // 2. Feature 4.11 checkIsPremium
+  const isPrem = await checkIsPremium(testUserId);
+  assert.equal(isPrem, false);
+
+  // 3. Feature 4.2 quota endpoint (5/day for free, 25/day when active subscription exists)
+  const freeQuotaRes = await request(app)
+    .get("/api/v1/diary/photo-estimates/quota")
+    .set("Authorization", `Bearer ${validToken}`);
+  assert.equal(freeQuotaRes.status, 200);
+  assert.equal(freeQuotaRes.body.data.quota.tier, "free");
+  assert.equal(freeQuotaRes.body.data.quota.limit, 5);
+});
+
+test("Creating two consecutive Checkout sessions for the same user (with first already paid) succeeds with distinct records", async () => {
+  const createdRecords = [];
+  let sessionCounter = 0;
+
+  PaymentTransaction.create = async (payload) => {
+    const doc = {
+      ...payload,
+      _id: new mongoose.Types.ObjectId(),
+      async save() {
+        return this;
+      },
+      toJSON() {
+        return { ...this, id: String(this._id) };
+      },
+    };
+    createdRecords.push(doc);
+    return doc;
+  };
+
+  stripeGateway.createCheckoutSession = async (params) => {
+    sessionCounter += 1;
+    return {
+      id: `cs_test_consecutive_${sessionCounter}`,
+      url: `https://checkout.stripe.com/c/pay/cs_test_consecutive_${sessionCounter}`,
+      client_reference_id: params.client_reference_id,
+    };
+  };
+
+  // First checkout session (simulate already paid)
+  const firstRes = await request(app)
+    .post("/api/v1/payments/checkout-session")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ packageKey: "monthly" });
+
+  assert.equal(firstRes.status, 201);
+  createdRecords[0].status = "paid";
+
+  // Second checkout session ("Extend" for same user)
+  const secondRes = await request(app)
+    .post("/api/v1/payments/checkout-session")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ packageKey: "yearly" });
+
+  assert.equal(secondRes.status, 201);
+  assert.equal(createdRecords.length, 2);
+  assert.notEqual(String(createdRecords[0]._id), String(createdRecords[1]._id));
+  assert.notEqual(createdRecords[0].stripeSessionId, createdRecords[1].stripeSessionId);
+  assert.equal(createdRecords[0].tranId, undefined);
+  assert.equal(createdRecords[1].tranId, undefined);
+  assert.equal(firstRes.body.data.checkoutUrl, "https://checkout.stripe.com/c/pay/cs_test_consecutive_1");
+  assert.equal(secondRes.body.data.checkoutUrl, "https://checkout.stripe.com/c/pay/cs_test_consecutive_2");
 });

@@ -20,9 +20,15 @@ const packageSchema = new mongoose.Schema(
       required: true,
       min: 0,
     },
+    amountMinor: {
+      type: Number,
+      min: 0,
+      default: null,
+    },
     currency: {
       type: String,
-      default: "BDT",
+      default: "usd",
+      lowercase: true,
       trim: true,
     },
     durationDays: {
