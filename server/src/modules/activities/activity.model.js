@@ -7,6 +7,9 @@ export const MAX_DURATION_MINUTES = 1440;
 export const MAX_DISTANCE_KM = 1000;
 export const MAX_NOTES_LENGTH = 300;
 export const MAX_DAILY_STEPS = 200000;
+export const DEFAULT_DAILY_STEP_GOAL = 8000;
+export const MIN_DAILY_STEP_GOAL = 100;
+export const MAX_DAILY_STEP_GOAL = 200000;
 
 export function isValidISODate(raw) {
   if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
@@ -136,5 +139,31 @@ const dailyStepsSchema = new mongoose.Schema(
 
 dailyStepsSchema.index({ user: 1, date: 1 }, { unique: true });
 
+const activityPreferenceSchema = new mongoose.Schema(
+  {
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      unique: true,
+    },
+    dailyStepGoal: {
+      type: Number,
+      default: DEFAULT_DAILY_STEP_GOAL,
+      min: [MIN_DAILY_STEP_GOAL, `dailyStepGoal must be at least ${MIN_DAILY_STEP_GOAL}`],
+      max: [MAX_DAILY_STEP_GOAL, `dailyStepGoal must be at most ${MAX_DAILY_STEP_GOAL}`],
+      validate: {
+        validator: Number.isInteger,
+        message: "dailyStepGoal must be an integer",
+      },
+    },
+  },
+  {
+    timestamps: true,
+    toJSON: cleanJSON,
+  },
+);
+
 export const ActivityLog = mongoose.model("ActivityLog", activityLogSchema);
 export const DailySteps = mongoose.model("DailySteps", dailyStepsSchema);
+export const ActivityPreference = mongoose.model("ActivityPreference", activityPreferenceSchema);

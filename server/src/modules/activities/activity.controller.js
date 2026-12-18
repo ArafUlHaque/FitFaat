@@ -5,6 +5,7 @@ import {
   listActivities,
   listDailySteps,
   updateActivity,
+  updateDailyStepGoal,
   upsertDailySteps,
 } from "./activity.service.js";
 
@@ -35,6 +36,12 @@ export async function deleteActivityHandler(req, res) {
 // GET /api/v1/activities/steps
 export async function listDailyStepsHandler(req, res) {
   const data = await listDailySteps(req.userId, req.query);
+  res.json({ success: true, data });
+}
+
+// PUT /api/v1/activities/steps/goal
+export async function updateDailyStepGoalHandler(req, res) {
+  const data = await updateDailyStepGoal(req.userId, req.body);
   res.json({ success: true, data });
 }
 

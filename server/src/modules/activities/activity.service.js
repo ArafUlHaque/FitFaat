@@ -3,6 +3,8 @@ import { failIfInvalid } from "../../utils/validation.js";
 import { MeasurementLog } from "../measurements/measurement.model.js";
 import {
   ActivityLog,
+  ActivityPreference,
+  DEFAULT_DAILY_STEP_GOAL,
   DailySteps,
   MAX_DAILY_STEPS,
   isValidISODate,
@@ -15,6 +17,7 @@ import {
 import {
   isObjectId,
   validateCreateActivity,
+  validateDailyStepGoal,
   validateListActivitiesQuery,
   validateListStepsQuery,
   validateUpdateActivity,
@@ -60,6 +63,27 @@ export async function resolveUserWeightKg(userId) {
   };
 }
 
+export async function getDailyStepGoal(userId) {
+  const pref = await ActivityPreference.findOne({ user: userId }).lean();
+  if (pref && Number.isInteger(pref.dailyStepGoal)) {
+    return pref.dailyStepGoal;
+  }
+  return DEFAULT_DAILY_STEP_GOAL;
+}
+
+export async function updateDailyStepGoal(userId, payload) {
+  const { errors, value } = validateDailyStepGoal(payload);
+  failIfInvalid(errors);
+
+  const record = await ActivityPreference.findOneAndUpdate(
+    { user: userId },
+    { $set: { dailyStepGoal: value.dailyStepGoal } },
+    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+  );
+
+  return { dailyStepGoal: record.dailyStepGoal };
+}
+
 export async function listActivities(userId, query = {}) {
   const { errors, value } = validateListActivitiesQuery(query);
   failIfInvalid(errors);
@@ -74,7 +98,7 @@ export async function listActivities(userId, query = {}) {
 
   const { todayISO, weekStart, weekEnd } = getCurrentWeekRangeUTC();
 
-  const [activities, weekActivities, weekSteps, weightContext] = await Promise.all([
+  const [activities, weekActivities, weekSteps, weightContext, dailyStepGoal] = await Promise.all([
     ActivityLog.find(filter).sort({ date: -1, createdAt: -1 }),
     ActivityLog.find({
       user: userId,
@@ -85,6 +109,7 @@ export async function listActivities(userId, query = {}) {
       date: { $gte: weekStart, $lte: weekEnd },
     }).lean(),
     resolveUserWeightKg(userId),
+    getDailyStepGoal(userId),
   ]);
 
   let totalDurationMinutes = 0;
@@ -117,6 +142,7 @@ export async function listActivities(userId, query = {}) {
       totalEstimatedCalories,
       todaySteps,
       weeklySteps,
+      dailyStepGoal,
     },
     weightContext,
     calorieNote: CALORIE_ESTIMATE_NOTE,
@@ -216,12 +242,16 @@ export async function listDailySteps(userId, query = {}) {
     date: { $gte: startDate, $lte: endDate },
   };
 
-  const entries = await DailySteps.find(filter).sort({ date: -1 });
+  const [entries, dailyStepGoal] = await Promise.all([
+    DailySteps.find(filter).sort({ date: -1 }),
+    getDailyStepGoal(userId),
+  ]);
   const totalSteps = entries.reduce((sum, entry) => sum + (entry.steps || 0), 0);
 
   return {
     steps: entries,
     totalSteps,
+    dailyStepGoal,
     range: { startDate, endDate },
   };
 }

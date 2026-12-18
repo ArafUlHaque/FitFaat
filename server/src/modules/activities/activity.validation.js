@@ -2,10 +2,12 @@ import mongoose from "mongoose";
 import { isText, trimText } from "../../utils/validation.js";
 import {
   ACTIVITY_TYPES,
+  MAX_DAILY_STEP_GOAL,
   MAX_DAILY_STEPS,
   MAX_DISTANCE_KM,
   MAX_DURATION_MINUTES,
   MAX_NOTES_LENGTH,
+  MIN_DAILY_STEP_GOAL,
   isValidISODate,
 } from "./activity.model.js";
 
@@ -253,6 +255,31 @@ export function validateUpsertSteps(rawDate, body) {
       date,
       steps: parsed,
       mode,
+    },
+  };
+}
+
+export function validateDailyStepGoal(body) {
+  const errors = {};
+  const data = body && typeof body === "object" ? body : {};
+  const rawGoal = data.dailyStepGoal;
+  const parsed = typeof rawGoal === "number" ? rawGoal : Number(rawGoal);
+
+  if (
+    rawGoal === undefined ||
+    rawGoal === null ||
+    rawGoal === "" ||
+    !Number.isInteger(parsed) ||
+    parsed < MIN_DAILY_STEP_GOAL ||
+    parsed > MAX_DAILY_STEP_GOAL
+  ) {
+    errors.dailyStepGoal = `dailyStepGoal must be an integer between ${MIN_DAILY_STEP_GOAL} and ${MAX_DAILY_STEP_GOAL}`;
+  }
+
+  return {
+    errors,
+    value: {
+      dailyStepGoal: parsed,
     },
   };
 }

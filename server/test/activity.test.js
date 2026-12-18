@@ -8,7 +8,12 @@ import app from "../src/app.js";
 import { env } from "../src/config/env.js";
 import { User } from "../src/modules/users/user.model.js";
 import { MeasurementLog } from "../src/modules/measurements/measurement.model.js";
-import { ActivityLog, DailySteps } from "../src/modules/activities/activity.model.js";
+import {
+  ActivityLog,
+  ActivityPreference,
+  DEFAULT_DAILY_STEP_GOAL,
+  DailySteps,
+} from "../src/modules/activities/activity.model.js";
 import {
   DEFAULT_WEIGHT_KG,
   calculateActivityMetrics,
@@ -143,6 +148,7 @@ describe("Feature 4.6: Activity Tracking API", () => {
       measurements: [],
       activities: [],
       dailySteps: [],
+      preferences: new Map(),
     };
 
     mock.method(User, "findById", async (id) => db.users.get(String(id)) || null);
@@ -266,6 +272,19 @@ describe("Feature 4.6: Activity Tracking API", () => {
       if (idx === -1) return null;
       const [removed] = db.dailySteps.splice(idx, 1);
       return wrapDoc(removed);
+    });
+
+    mock.method(ActivityPreference, "findOne", (filter) => {
+      const uid = String(filter.user);
+      return mockQuery(db.preferences.get(uid) || null);
+    });
+
+    mock.method(ActivityPreference, "findOneAndUpdate", async (filter, update) => {
+      const uid = String(filter.user);
+      const goal = update.$set?.dailyStepGoal ?? DEFAULT_DAILY_STEP_GOAL;
+      const doc = { user: filter.user, dailyStepGoal: goal };
+      db.preferences.set(uid, doc);
+      return doc;
     });
   });
 
@@ -505,5 +524,92 @@ describe("Feature 4.6: Activity Tracking API", () => {
     assert.equal(res.body.data.summary.weeklySteps, 9200);
     assert.deepEqual(res.body.data.weightContext, { weightKg: 70, weightSource: "default" });
     assert.match(res.body.data.calorieNote, /MET-based estimates/i);
+  });
+
+  it("returns default dailyStepGoal (8000), updates custom goal via PUT /steps/goal, and rejects invalid goals", async () => {
+    const initialActivities = await request(app)
+      .get("/api/v1/activities")
+      .set("Authorization", `Bearer ${tokenA}`);
+    assert.equal(initialActivities.status, 200);
+    assert.equal(initialActivities.body.data.summary.dailyStepGoal, 8000);
+
+    const initialSteps = await request(app)
+      .get("/api/v1/activities/steps")
+      .set("Authorization", `Bearer ${tokenA}`);
+    assert.equal(initialSteps.status, 200);
+    assert.equal(initialSteps.body.data.dailyStepGoal, 8000);
+
+    // Invalid goals rejected with 400
+    for (const badGoal of [50, 250000, 8500.5, "abc", null]) {
+      const badRes = await request(app)
+        .put("/api/v1/activities/steps/goal")
+        .set("Authorization", `Bearer ${tokenA}`)
+        .send({ dailyStepGoal: badGoal });
+      assert.equal(badRes.status, 400);
+      assert.ok(badRes.body.error.details.dailyStepGoal);
+    }
+
+    // Valid custom goal persists and does not collide with /steps/:date
+    const updateRes = await request(app)
+      .put("/api/v1/activities/steps/goal")
+      .set("Authorization", `Bearer ${tokenA}`)
+      .send({ dailyStepGoal: 10500 });
+    assert.equal(updateRes.status, 200);
+    assert.equal(updateRes.body.data.dailyStepGoal, 10500);
+
+    const afterActivities = await request(app)
+      .get("/api/v1/activities")
+      .set("Authorization", `Bearer ${tokenA}`);
+    assert.equal(afterActivities.status, 200);
+    assert.equal(afterActivities.body.data.summary.dailyStepGoal, 10500);
+
+    const afterSteps = await request(app)
+      .get("/api/v1/activities/steps")
+      .set("Authorization", `Bearer ${tokenA}`);
+    assert.equal(afterSteps.status, 200);
+    assert.equal(afterSteps.body.data.dailyStepGoal, 10500);
+  });
+
+  it("preserves decimal durationMinutes (e.g. 1.6 for 1m 36s) on create, edit, and weekly summary", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+
+    const create1 = await request(app)
+      .post("/api/v1/activities")
+      .set("Authorization", `Bearer ${tokenA}`)
+      .send({
+        type: "running",
+        date: today,
+        durationMinutes: 1.6,
+        distanceKm: 0.4,
+      });
+    assert.equal(create1.status, 201);
+    assert.equal(create1.body.data.activity.durationMinutes, 1.6);
+    assert.equal(create1.body.data.activity.speedKmh, 15);
+    assert.equal(create1.body.data.activity.paceMinPerKm, 4);
+
+    const create2 = await request(app)
+      .post("/api/v1/activities")
+      .set("Authorization", `Bearer ${tokenA}`)
+      .send({
+        type: "walking",
+        date: today,
+        durationMinutes: 1.25,
+      });
+    assert.equal(create2.status, 201);
+    assert.equal(create2.body.data.activity.durationMinutes, 1.25);
+
+    const listRes = await request(app)
+      .get("/api/v1/activities")
+      .set("Authorization", `Bearer ${tokenA}`);
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.body.data.summary.totalDurationMinutes, 2.85);
+
+    // Edit with decimal duration
+    const editRes = await request(app)
+      .patch(`/api/v1/activities/${create1.body.data.activity.id}`)
+      .set("Authorization", `Bearer ${tokenA}`)
+      .send({ durationMinutes: 2.5 });
+    assert.equal(editRes.status, 200);
+    assert.equal(editRes.body.data.activity.durationMinutes, 2.5);
   });
 });
