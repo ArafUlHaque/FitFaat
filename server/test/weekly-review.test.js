@@ -12,6 +12,7 @@ import { WorkoutSession } from "../src/modules/workouts/workout.model.js";
 import { Programme } from "../src/modules/programmes/programme.model.js";
 import { MeasurementLog } from "../src/modules/measurements/measurement.model.js";
 import { FitnessGoal } from "../src/modules/goals/goal.model.js";
+import { ActivityLog, DailySteps } from "../src/modules/activities/activity.model.js";
 import { WeeklySuggestionResponse } from "../src/modules/weekly-review/weeklySuggestionResponse.model.js";
 
 // Helper to build a chainable Mongoose-like query mock (.sort().lean())
@@ -49,6 +50,8 @@ function resetDb() {
     programmes: [],
     measurements: [],
     goals: [],
+    activities: [],
+    dailySteps: [],
     suggestionResponses: [],
   };
 }
@@ -116,6 +119,32 @@ describe("Feature 4.11: Weekly Review and Suggestions API", () => {
       const match =
         db.goals.find((g) => String(g.userId) === uid && g.status === filter.status) || null;
       return mockQuery(match);
+    });
+
+    mock.method(ActivityLog, "find", (filter) => {
+      const uid = String(filter.user);
+      const start = filter.date?.$gte;
+      const end = filter.date?.$lte;
+      const results = db.activities.filter(
+        (a) =>
+          String(a.user) === uid &&
+          (!start || a.date >= start) &&
+          (!end || a.date <= end),
+      );
+      return mockQuery(results);
+    });
+
+    mock.method(DailySteps, "find", (filter) => {
+      const uid = String(filter.user);
+      const start = filter.date?.$gte;
+      const end = filter.date?.$lte;
+      const results = db.dailySteps.filter(
+        (s) =>
+          String(s.user) === uid &&
+          (!start || s.date >= start) &&
+          (!end || s.date <= end),
+      );
+      return mockQuery(results);
     });
 
     mock.method(WeeklySuggestionResponse, "find", (filter) => {
@@ -673,5 +702,80 @@ describe("Feature 4.11: Weekly Review and Suggestions API", () => {
       .set("Authorization", `Bearer ${premiumToken}`)
       .send({ weekStart: "2026-12-07", completed: true });
     assert.equal(dismissedCompleteRes.status, 400);
+  });
+
+  it("9. Aggregates activity logs and daily steps into comparison.activity when present", async () => {
+    db.activities.push(
+      {
+        _id: new mongoose.Types.ObjectId(),
+        user: freeUserId,
+        type: "running",
+        date: "2026-12-08",
+        durationMinutes: 30,
+        distanceKm: 5,
+        estimatedCalories: 350,
+      },
+      {
+        _id: new mongoose.Types.ObjectId(),
+        user: freeUserId,
+        type: "walking",
+        date: "2026-12-10",
+        durationMinutes: 45,
+        distanceKm: 3.5,
+        estimatedCalories: 185,
+      },
+    );
+    db.dailySteps.push(
+      { user: freeUserId, date: "2026-12-08", steps: 8500 },
+      { user: freeUserId, date: "2026-12-10", steps: 6500 },
+      { user: freeUserId, date: "2026-12-02", steps: 12000 },
+    );
+
+    const res = await request(app)
+      .get("/api/v1/weekly-review?weekStart=2026-12-07")
+      .set("Authorization", `Bearer ${freeToken}`);
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.data.comparison.activity, {
+      totalSteps: 15000,
+      activeMinutes: 75,
+      totalDistanceKm: 8.5,
+      totalEstimatedCalories: 535,
+      activityCount: 2,
+      previousWeek: {
+        totalSteps: 12000,
+        activeMinutes: 0,
+      },
+    });
+  });
+
+  it("10. Triggers activity_drop suggestion for Premium users when weekly steps drop > 25%", async () => {
+    db.subscriptions.push({
+      userId: premiumUserId,
+      status: "active",
+      endDate: new Date("2027-01-01T00:00:00.000Z"),
+    });
+
+    // Previous week: 40,000 steps; target week: 20,000 steps (50% drop > 25%)
+    db.dailySteps.push(
+      { user: premiumUserId, date: "2026-12-01", steps: 20000 },
+      { user: premiumUserId, date: "2026-12-03", steps: 20000 },
+      { user: premiumUserId, date: "2026-12-08", steps: 10000 },
+      { user: premiumUserId, date: "2026-12-09", steps: 10000 },
+    );
+
+    const res = await request(app)
+      .get("/api/v1/weekly-review?weekStart=2026-12-07")
+      .set("Authorization", `Bearer ${premiumToken}`);
+
+    assert.equal(res.status, 200);
+    const activityDrop = res.body.data.suggestions.find((s) =>
+      s.ruleKey.startsWith("activity_drop:"),
+    );
+    assert.ok(activityDrop, "Expected activity_drop suggestion to be generated");
+    assert.equal(activityDrop.category, "activity");
+    assert.match(activityDrop.explanation, /50%/);
+    assert.match(activityDrop.explanation, /40000/);
+    assert.match(activityDrop.explanation, /20000/);
   });
 });
