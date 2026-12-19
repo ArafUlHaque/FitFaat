@@ -14,9 +14,11 @@ import LandingPage from "@/features/landing/LandingPage.jsx";
 import MealPlansPage from "@/features/meal-plans/MealPlansPage.jsx";
 import ShoppingListPage from "@/features/meal-plans/ShoppingListPage.jsx";
 import MeasurementsPage from "@/features/measurements/MeasurementsPage.jsx";
+import AdjustProgrammePage from "@/features/programmes/AdjustProgrammePage.jsx";
 import CustomProgrammePage from "@/features/programmes/CustomProgrammePage.jsx";
 import NewProgrammePage from "@/features/programmes/NewProgrammePage.jsx";
 import ProgrammeDetailPage from "@/features/programmes/ProgrammeDetailPage.jsx";
+import ProgrammeHistoryPage from "@/features/programmes/ProgrammeHistoryPage.jsx";
 import ProgrammesPage from "@/features/programmes/ProgrammesPage.jsx";
 import HabitsPage from "@/features/habits/HabitsPage.jsx";
 import RecipesPage from "@/features/recipes/RecipesPage.jsx";
@@ -87,6 +89,8 @@ export default function App() {
             <Route path="/programmes/new" element={<NewProgrammePage />} />
             <Route path="/programmes/custom" element={<CustomProgrammePage />} />
             <Route path="/programmes/:id" element={<ProgrammeDetailPage />} />
+            <Route path="/programmes/:id/adjust" element={<AdjustProgrammePage />} />
+            <Route path="/programmes/:id/history" element={<ProgrammeHistoryPage />} />
             <Route path="/meal-plans/shopping-lists/:id" element={<ShoppingListPage />} />
             <Route path={PREMIUM_PAGE.path} element={<PremiumPage />} />
           </Route>

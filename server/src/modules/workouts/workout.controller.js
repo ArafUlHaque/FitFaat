@@ -261,6 +261,7 @@ export async function startSession(req, res) {
     session.name = value.name || day.title;
     session.programme = programme._id;
     session.weekday = day.weekday;
+    session.programmeVersion = programme.version ?? 1;
     session.exercises = day.exercises.map((e, i) => ({
       exerciseId: e.exerciseId,
       name: e.name,

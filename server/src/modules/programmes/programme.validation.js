@@ -176,3 +176,54 @@ export function validateProgrammeUpdate(body = {}, answers = {}) {
   }
   return { errors, value };
 }
+
+// ---------- Adjustments (4.8) ----------
+
+export const ADJUSTMENT_KINDS = ["equipment", "time", "missed"];
+
+// Body of POST /programmes/:id/adjustments/preview, one of:
+//   { kind: "equipment", missingEquipment: ["bench", ...] }
+//   { kind: "time", sessionMinutes: 45 }
+//   { kind: "missed", weekday: "wed", toWeekday?: "thu" }
+// Whether the weekday is one of the programme's days is checked by the controller.
+export function validateAdjustment(body = {}) {
+  const errors = {};
+  const value = { kind: body.kind };
+
+  if (body.kind === "equipment") {
+    const missing = body.missingEquipment;
+    if (!Array.isArray(missing) || missing.length < 1 || missing.some((item) => !Object.hasOwn(EQUIPMENT, item))) {
+      errors.missingEquipment = `missingEquipment must list at least one of: ${keysOf(EQUIPMENT)}`;
+    } else value.missingEquipment = Object.keys(EQUIPMENT).filter((k) => missing.includes(k));
+  } else if (body.kind === "time") {
+    if (!isWholeNumber(body.sessionMinutes, MIN_SESSION_MINUTES, MAX_SESSION_MINUTES)) {
+      errors.sessionMinutes = `sessionMinutes must be a whole number from ${MIN_SESSION_MINUTES} to ${MAX_SESSION_MINUTES}`;
+    } else value.sessionMinutes = body.sessionMinutes;
+  } else if (body.kind === "missed") {
+    if (!WEEKDAYS.includes(body.weekday)) errors.weekday = `weekday must be one of: ${WEEKDAYS.join(", ")}`;
+    else value.weekday = body.weekday;
+    if (body.toWeekday !== undefined) {
+      if (!WEEKDAYS.includes(body.toWeekday)) errors.toWeekday = `toWeekday must be one of: ${WEEKDAYS.join(", ")}`;
+      else value.toWeekday = body.toWeekday;
+    }
+  } else {
+    errors.kind = `kind must be one of: ${ADJUSTMENT_KINDS.join(", ")}`;
+  }
+  return { errors, value };
+}
+
+// Body of POST /programmes/:id/versions: the same inputs as the preview, plus
+//   accept       the ids of the proposed changes the user ticked (at least one)
+//   baseVersion  the version the preview was made from, so a programme changed in
+//                the meantime (another tab) isn't adjusted from stale data
+export function validateVersionSave(body = {}) {
+  const { errors, value } = validateAdjustment(body);
+  const accept = body.accept;
+  if (!Array.isArray(accept) || accept.length < 1 || accept.some((id) => typeof id !== "string")) {
+    errors.accept = "accept must list the ids of at least one proposed change";
+  } else value.accept = [...new Set(accept)];
+  if (!isWholeNumber(body.baseVersion, 1, Number.MAX_SAFE_INTEGER)) {
+    errors.baseVersion = "baseVersion must be the version number the preview returned";
+  } else value.baseVersion = body.baseVersion;
+  return { errors, value };
+}

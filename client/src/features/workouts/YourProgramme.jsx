@@ -1,4 +1,4 @@
-import { IconPlayerPlay } from "@tabler/icons-react";
+import { IconAdjustments, IconCalendarX, IconPlayerPlay } from "@tabler/icons-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import AlertBanner from "@/components/AlertBanner.jsx";
@@ -7,14 +7,18 @@ import Select from "@/components/Select.jsx";
 import { pathOf } from "@/app/navigation.js";
 import { DayExercises, ProgrammeWeek } from "@/features/programmes/ProgrammeParts.jsx";
 import { dayName, firstDayToShow, makeCurrent } from "@/features/programmes/programmeFormat.js";
-import { activateProgramme } from "@/features/programmes/programmeService.js";
-import { weekdayKey } from "./workoutFormat.js";
+import { missedBanner } from "@/features/programmes/adjustmentFormat.js";
+import { activateProgramme, listMissed } from "@/features/programmes/programmeService.js";
+import { useApiData } from "@/hooks/useApiData.js";
+import { todayISO, weekdayKey } from "./workoutFormat.js";
 
 /**
  * "Your programme" on Workouts: the current programme's week, any day's exercises, and
  * Start for that day. A missed day can be done later: it is logged with today's date.
  * With more than one saved programme, a dropdown switches the current one (the same
  * as "Use in Workouts" on the Programmes pages), so the Today card and hub follow it.
+ * A purple banner points out a session missed in the last 7 days, with a link to
+ * Adjust it (4.8).
  *
  *   programmes = the useApiData result for the saved programmes, current first
  *   starter    = useStartWorkout() from WorkoutsPage
@@ -65,6 +69,8 @@ export default function YourProgramme({ programmes, starter }) {
 
       {switchError && <AlertBanner>{switchError}</AlertBanner>}
 
+      <MissedBanner key={`missed-${programme.id}`} programme={programme} />
+
       {/* key: a different programme starts again on its own first day */}
       <ProgrammeDays key={programme.id} programme={programme} starter={starter} />
     </section>
@@ -101,5 +107,56 @@ function ProgrammeDays({ programme, starter }) {
         </p>
       )}
     </>
+  );
+}
+
+// Dismissed banners stay hidden for the rest of the browser session.
+const DISMISSED_KEY = "fitfaat.missedDismissed";
+
+function readDismissed() {
+  try {
+    return JSON.parse(sessionStorage.getItem(DISMISSED_KEY)) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+// "You missed Pull on Wed 9 Dec" with Adjust programme and Not now. Shows nothing while
+// loading, if nothing was missed, or if the request fails (it's only a hint).
+function MissedBanner({ programme }) {
+  const missed = useApiData((signal) => listMissed(programme.id, todayISO(), signal), [programme.id]);
+  const [dismissed, setDismissed] = useState(readDismissed);
+  const banner = missedBanner(missed.data ?? undefined);
+  if (!banner) return null;
+  const key = `${programme.id}:${banner.date}`;
+  if (dismissed.includes(key)) return null;
+
+  function dismiss() {
+    const next = [...dismissed, key];
+    setDismissed(next);
+    sessionStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
+  }
+
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] border-2 border-purple-ink bg-purple-pale px-[18px] py-3.5"
+    >
+      <IconCalendarX size={22} stroke={2} aria-hidden="true" className="shrink-0 text-purple-ink" />
+      <div className="min-w-0 flex-1">
+        <p className="text-label text-primary">{banner.title}</p>
+        <p className="text-body-s text-body">{banner.detail}</p>
+      </div>
+      <Button size="s" variant="secondary" onClick={dismiss}>
+        Not now
+      </Button>
+      <Button
+        size="s"
+        icon={IconAdjustments}
+        to={`${pathOf("programmes")}/${programme.id}/adjust?kind=missed&weekday=${banner.weekday}`}
+      >
+        Adjust programme
+      </Button>
+    </div>
   );
 }

@@ -53,6 +53,7 @@ const workoutSessionSchema = new mongoose.Schema(
     // Where it came from, if it was started from a saved programme.
     programme: { type: mongoose.Schema.Types.ObjectId, ref: "Programme", default: null },
     weekday: { type: String, enum: WEEKDAYS, default: null },
+    programmeVersion: { type: Number, default: null }, // which version of it (4.8)
 
     startedAt: { type: Date, required: true },
     reopenedAt: { type: Date, default: null }, // set while a finished session is reopened
