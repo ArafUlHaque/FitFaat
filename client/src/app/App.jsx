@@ -29,6 +29,7 @@ import WorkoutSessionPage from "@/features/workouts/WorkoutSessionPage.jsx";
 import WorkoutsPage from "@/features/workouts/WorkoutsPage.jsx";
 import WeeklyReviewPage from "@/features/weekly-review/WeeklyReviewPage.jsx";
 import PremiumPage from "@/features/premium/PremiumPage.jsx";
+import ActivityPage from "@/features/activity/ActivityPage.jsx";
 
 // The component gallery is loaded only in development, so it never ships to users.
 const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : null;
@@ -36,6 +37,7 @@ const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : 
 // Feature pages that are built, by their navigation.js key.
 // Members: add your page here; the rest show FeaturePlaceholderPage.
 const BUILT_PAGES = {
+  activity: <ActivityPage />,
   foodDiary: <FoodDiaryPage />,
   library: <ExerciseLibraryPage />,
   programmes: <ProgrammesPage />,

@@ -19,6 +19,7 @@ import paymentRoutes from "./modules/payments/payment.routes.js";
 import { handleStripeWebhook } from "./modules/payments/payment.controller.js";
 import subscriptionRoutes from "./modules/subscriptions/subscription.routes.js";
 import weeklyReviewRoutes from "./modules/weekly-review/weeklyReview.routes.js";
+import activityRoutes from "./modules/activities/activity.routes.js";
 
 const app = express();
 
@@ -64,6 +65,9 @@ app.use("/api/subscriptions", subscriptionRoutes);
 
 // Feature 4.11: Weekly Review and Suggestions (Member 3)
 app.use("/api/v1/weekly-review", weeklyReviewRoutes);
+
+// Feature 4.6: Activity Tracking (Member 3)
+app.use("/api/v1/activities", activityRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
