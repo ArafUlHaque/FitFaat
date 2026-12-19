@@ -24,6 +24,7 @@ import { featurePage, groupNavPills, pathOf, PREMIUM_PAGE } from "@/app/navigati
 import { useAuth } from "@/features/auth/useAuth.js";
 import { useApiData } from "@/hooks/useApiData.js";
 import { getWeeklyReview, respondToSuggestion } from "./weeklyReviewService.js";
+import { formatDistance, formatDuration } from "@/features/activity/activityFormat.js";
 import {
   addDaysISO,
   currentWeekMondayISO,
@@ -348,6 +349,11 @@ function ExercisePerformancePillar({ exercises }) {
 }
 
 function ActivityPillar({ activity }) {
+  const stepsDelta =
+    activity && activity.previousWeek?.totalSteps > 0
+      ? activity.totalSteps - activity.previousWeek.totalSteps
+      : null;
+
   return (
     <ReviewCard>
       <PillarHeader
@@ -364,10 +370,26 @@ function ActivityPillar({ activity }) {
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {typeof activity.totalSteps === "number" && (
-            <StatBox label="Total steps" value={activity.totalSteps.toLocaleString()} />
+            <StatBox
+              label="Steps"
+              value={activity.totalSteps.toLocaleString()}
+              delta={stepsDelta !== null ? <DeltaPill value={stepsDelta} unit="steps" /> : null}
+            />
           )}
           {typeof activity.activeMinutes === "number" && (
-            <StatBox label="Active minutes" value={formatMinutes(activity.activeMinutes)} />
+            <StatBox label="Active time" value={formatDuration(activity.activeMinutes)} />
+          )}
+          {typeof activity.totalDistanceKm === "number" && (
+            <StatBox
+              label="Distance"
+              value={formatDistance(activity.totalDistanceKm)}
+            />
+          )}
+          {typeof activity.totalEstimatedCalories === "number" && (
+            <StatBox
+              label="Est. calories"
+              value={`~${activity.totalEstimatedCalories.toLocaleString()} kcal`}
+            />
           )}
         </div>
       )}

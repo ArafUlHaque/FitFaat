@@ -4,6 +4,7 @@ import { WorkoutSession } from "../workouts/workout.model.js";
 import { Programme } from "../programmes/programme.model.js";
 import { MeasurementLog } from "../measurements/measurement.model.js";
 import { FitnessGoal } from "../goals/goal.model.js";
+import { ActivityLog, DailySteps } from "../activities/activity.model.js";
 import { WeeklySuggestionResponse } from "./weeklySuggestionResponse.model.js";
 import { generateSuggestions } from "./suggestions.engine.js";
 
@@ -411,6 +412,10 @@ export async function getWeeklyReview(userId, rawWeekStart) {
     weekMeasurements,
     latestOverallMeasurement,
     activeGoal,
+    currActivityLogs,
+    prevActivityLogs,
+    currDailySteps,
+    prevDailySteps,
     savedResponseDocs,
   ] = await Promise.all([
     WorkoutSession.find({
@@ -437,6 +442,22 @@ export async function getWeeklyReview(userId, rawWeekStart) {
       .sort({ date: -1, createdAt: -1 })
       .lean(),
     FitnessGoal.findOne({ userId, status: "active" }).sort({ createdAt: -1 }).lean(),
+    ActivityLog.find({
+      user: userId,
+      date: { $gte: window.startISO, $lte: window.endISO },
+    }).lean(),
+    ActivityLog.find({
+      user: userId,
+      date: { $gte: window.prevStartISO, $lte: window.prevEndISO },
+    }).lean(),
+    DailySteps.find({
+      user: userId,
+      date: { $gte: window.startISO, $lte: window.endISO },
+    }).lean(),
+    DailySteps.find({
+      user: userId,
+      date: { $gte: window.prevStartISO, $lte: window.prevEndISO },
+    }).lean(),
     isPremium
       ? WeeklySuggestionResponse.find({
           user: userId,
@@ -456,8 +477,42 @@ export async function getWeeklyReview(userId, rawWeekStart) {
 
   const workouts = buildWorkoutComparison(currSummary, prevSummary, plannedCount, window.startISO);
   const exercises = buildExercisePerformance(currSummary.exerciseMap, prevSummary.exerciseMap);
-  // Feature 4.6 (Activity) model does not exist in this repository; return null safely.
-  const activity = null;
+
+  let activity = null;
+  if (
+    currActivityLogs.length > 0 ||
+    currDailySteps.length > 0 ||
+    prevDailySteps.length > 0
+  ) {
+    const totalSteps = currDailySteps.reduce((sum, entry) => sum + (entry.steps || 0), 0);
+    const prevTotalSteps = prevDailySteps.reduce((sum, entry) => sum + (entry.steps || 0), 0);
+    const activeMinutes = round2(
+      currActivityLogs.reduce((sum, log) => sum + (log.durationMinutes || 0), 0),
+    );
+    const prevActiveMinutes = round2(
+      prevActivityLogs.reduce((sum, log) => sum + (log.durationMinutes || 0), 0),
+    );
+    const totalDistanceKm = round2(
+      currActivityLogs.reduce((sum, log) => sum + (log.distanceKm || 0), 0),
+    );
+    const totalEstimatedCalories = currActivityLogs.reduce(
+      (sum, log) => sum + (log.estimatedCalories || 0),
+      0,
+    );
+
+    activity = {
+      totalSteps,
+      activeMinutes,
+      totalDistanceKm,
+      totalEstimatedCalories,
+      activityCount: currActivityLogs.length,
+      previousWeek: {
+        totalSteps: prevTotalSteps,
+        activeMinutes: prevActiveMinutes,
+      },
+    };
+  }
+
   const goals = buildGoalReview(
     activeGoal,
     weekMeasurements,
