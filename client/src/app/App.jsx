@@ -11,6 +11,8 @@ import ExerciseDetailPage from "@/features/exercises/ExerciseDetailPage.jsx";
 import ExerciseLibraryPage from "@/features/exercises/ExerciseLibraryPage.jsx";
 import HubPage from "@/features/hub/HubPage.jsx";
 import LandingPage from "@/features/landing/LandingPage.jsx";
+import MealPlansPage from "@/features/meal-plans/MealPlansPage.jsx";
+import ShoppingListPage from "@/features/meal-plans/ShoppingListPage.jsx";
 import MeasurementsPage from "@/features/measurements/MeasurementsPage.jsx";
 import AdjustProgrammePage from "@/features/programmes/AdjustProgrammePage.jsx";
 import CustomProgrammePage from "@/features/programmes/CustomProgrammePage.jsx";
@@ -18,6 +20,7 @@ import NewProgrammePage from "@/features/programmes/NewProgrammePage.jsx";
 import ProgrammeDetailPage from "@/features/programmes/ProgrammeDetailPage.jsx";
 import ProgrammeHistoryPage from "@/features/programmes/ProgrammeHistoryPage.jsx";
 import ProgrammesPage from "@/features/programmes/ProgrammesPage.jsx";
+import HabitsPage from "@/features/habits/HabitsPage.jsx";
 import RecipesPage from "@/features/recipes/RecipesPage.jsx";
 import FeaturePlaceholderPage from "./FeaturePlaceholderPage.jsx";
 import { ALL_FEATURE_PAGES, PREMIUM_PAGE } from "./navigation.js";
@@ -27,6 +30,8 @@ import FinishSummaryPage from "@/features/workouts/FinishSummaryPage.jsx";
 import WorkoutSessionPage from "@/features/workouts/WorkoutSessionPage.jsx";
 import WorkoutsPage from "@/features/workouts/WorkoutsPage.jsx";
 import WeeklyReviewPage from "@/features/weekly-review/WeeklyReviewPage.jsx";
+import PremiumPage from "@/features/premium/PremiumPage.jsx";
+import ActivityPage from "@/features/activity/ActivityPage.jsx";
 
 // The component gallery is loaded only in development, so it never ships to users.
 const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : null;
@@ -34,12 +39,15 @@ const KitPage = import.meta.env.DEV ? lazy(() => import("./dev/KitPage.jsx")) : 
 // Feature pages that are built, by their navigation.js key.
 // Members: add your page here; the rest show FeaturePlaceholderPage.
 const BUILT_PAGES = {
+  activity: <ActivityPage />,
   foodDiary: <FoodDiaryPage />,
   library: <ExerciseLibraryPage />,
   programmes: <ProgrammesPage />,
   workouts: <WorkoutsPage />,
   weeklyReview: <WeeklyReviewPage />,
   recipes: <RecipesPage />,
+  mealPlans: <MealPlansPage />,
+  habits: <HabitsPage />,
 };
 
 // "/" is the landing page for visitors and the home hub once signed in (DESIGN.md → App Shell).
@@ -83,7 +91,8 @@ export default function App() {
             <Route path="/programmes/:id" element={<ProgrammeDetailPage />} />
             <Route path="/programmes/:id/adjust" element={<AdjustProgrammePage />} />
             <Route path="/programmes/:id/history" element={<ProgrammeHistoryPage />} />
-            <Route path={PREMIUM_PAGE.path} element={<FeaturePlaceholderPage page={PREMIUM_PAGE} />} />
+            <Route path="/meal-plans/shopping-lists/:id" element={<ShoppingListPage />} />
+            <Route path={PREMIUM_PAGE.path} element={<PremiumPage />} />
           </Route>
 
           {/* Component gallery for checking the kit against Figma. Development builds only. */}

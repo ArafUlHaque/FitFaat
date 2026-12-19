@@ -1,18 +1,21 @@
 import { Router } from "express";
 import { requireAuth } from "../../middleware/requireAuth.js";
 import {
+  cancelPayment,
+  createCheckoutSession,
   getPaymentHistory,
-  initiatePayment,
   verifyPayment,
 } from "./payment.controller.js";
 
 const router = Router();
 
-// Protect every endpoint using Member 1's authentication middleware
+// Protect authenticated payment endpoints
 router.use(requireAuth);
 
-router.post("/initiate", initiatePayment);
+router.post("/checkout-session", createCheckoutSession);
+router.post("/initiate", createCheckoutSession);
 router.post("/verify", verifyPayment);
+router.post("/cancel", cancelPayment);
 router.get("/history", getPaymentHistory);
 
 export default router;

@@ -225,18 +225,49 @@ Recipe nutrition calculator (4.5). Portions logged to the food diary store a fro
 | DELETE | `/api/v1/recipes/:id` | None | Bearer token |
 | POST | `/api/v1/recipes/:id/log` | `date?`, `mealType?`, `amount?` | Bearer token |
 
-Habit tracking (4.10). Supports completion-based and measurable daily goals, 28-day history grids, and in-app reminders.
+Habit tracking (4.10). Supports completion-based and measurable daily goals, 28-day history grids, streaks, and in-app reminders. Each habit keeps its past goals (`versions`), so editing a goal or its days doesn't change how earlier days are counted, and days before its `startDate` don't count as missed. Two saves of the same habit at once are retried instead of overwriting each other.
 
 | Method | Endpoint | Body / query | Auth |
 | --- | --- | --- | --- |
 | GET | `/api/v1/habits` | `date?` (`YYYY-MM-DD`) | Bearer token |
 | GET | `/api/v1/habits/reminders` | `date?`, `time?` (`HH:MM`) | Bearer token |
-| POST | `/api/v1/habits` | `name`, `goalType`, `targetValue?`, `unit?`, `repeatDays?`, `reminderEnabled?`, `reminderTime?` | Bearer token |
+| POST | `/api/v1/habits` | `name`, `goalType`, `targetValue?`, `unit?`, `quickAddAmount?`, `repeatDays?`, `reminderEnabled?`, `reminderTime?`, `startDate?` (user's today) | Bearer token |
 | GET | `/api/v1/habits/:id` | `date?`, `days?` (1–90, default 28) | Bearer token |
-| PATCH | `/api/v1/habits/:id` | `name`, `goalType`, `targetValue?`, `unit?`, `repeatDays?`, `reminderEnabled?`, `reminderTime?` | Bearer token |
+| PATCH | `/api/v1/habits/:id` | `name`, `goalType`, `targetValue?`, `unit?`, `quickAddAmount?`, `repeatDays?`, `reminderEnabled?`, `reminderTime?`, `date?` (day a goal change applies from) | Bearer token |
 | DELETE | `/api/v1/habits/:id` | None | Bearer token |
-| POST | `/api/v1/habits/:id/progress` | `date?`, `value?` or `delta?` | Bearer token |
+| POST | `/api/v1/habits/:id/progress` | `date?` (not in the future), `value?` or `delta?` | Bearer token |
 | POST | `/api/v1/habits/:id/dismiss-reminder` | `date?` | Bearer token |
+
+Meal scheduling and shopping list (4.9). A planned meal is a saved recipe
+(in servings, or grams of a cooked-weight recipe) or another food entered
+with its grams, kcal and macros. Changing the portion rescales its
+nutrition. Meals can be planned (or moved) from today up to 4 weeks
+ahead; any week can be viewed, and meals already on past days can still
+be resized and logged. Recipe meals follow the recipe as it is now; if the recipe is
+deleted, the numbers saved with the meal are used. Planned food is not
+eaten food: it reaches the food diary only through `/log`, as a
+`planned` entry with its own copy of the numbers. Each day is compared
+with the user's daily targets, and within 10% counts as on target. A
+shopping list adds up the ingredients of the selected meals by name;
+after that it is edited freely. The rules are documented at the top of
+`server/src/modules/meal-plans/mealPlan.rules.js`.
+
+| Method | Endpoint | Body / query | Auth |
+| --- | --- | --- | --- |
+| GET | `/api/v1/meal-plans` | `from?` (`YYYY-MM-DD`, default today), `days?` (1–14, default 7) | Bearer token |
+| POST | `/api/v1/meal-plans/items` | `date` (today to 28 days ahead), `mealType`, and `recipeId` + `amount?` or `food` (`name`, `grams`, `calories`, `proteinGrams?`, `carbsGrams?`, `fatGrams?`) | Bearer token |
+| PATCH | `/api/v1/meal-plans/items/:id` | `date?` (today to 28 days ahead), `mealType?`, `amount?`, or `recipeId` / `food` to replace it | Bearer token |
+| DELETE | `/api/v1/meal-plans/items/:id` | None (a diary entry it was logged to stays) | Bearer token |
+| POST | `/api/v1/meal-plans/items/:id/log` | `date?`, `mealType?` (default: the planned ones) | Bearer token |
+| GET | `/api/v1/meal-plans/targets` | None | Bearer token |
+| PUT | `/api/v1/meal-plans/targets` | `calories` (500–10,000), `proteinGrams?`, `carbsGrams?`, `fatGrams?` | Bearer token |
+| DELETE | `/api/v1/meal-plans/targets` | None | Bearer token |
+| GET | `/api/v1/meal-plans/shopping-lists` | None | Bearer token |
+| POST | `/api/v1/meal-plans/shopping-lists` | `plannedMealIds`, `name?` | Bearer token |
+| GET | `/api/v1/meal-plans/shopping-lists/:id` | None | Bearer token |
+| PUT | `/api/v1/meal-plans/shopping-lists/:id` | `name`, `items` (`id?`, `name`, `grams?`, `checked?`) | Bearer token |
+| DELETE | `/api/v1/meal-plans/shopping-lists/:id` | None | Bearer token |
+
 ### Frontend
 
 The client is React + Vite with Tailwind CSS v4. Start the server first,
@@ -302,7 +333,9 @@ Client routes:
 | `/workouts/:id/summary` | Finish summary, compared with last time | Signed-in users |
 | `/programmes/:id/adjust` | Adjust a programme: equipment missing, less time or a missed session | Signed-in users |
 | `/programmes/:id/history` | A programme's versions, with View and Restore | Signed-in users |
-| `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/meal-plans`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
+| `/meal-plans` | Meal plan: 7 days from `?from=` (default today), or `?tab=shopping` for saved shopping lists | Signed-in users |
+| `/meal-plans/shopping-lists/:id` | One shopping list: tick, edit, add and remove items | Signed-in users |
+| `/programmes`, `/activity`, `/food-diary`, `/recipes`, `/habits`, `/measurements`, `/weekly-review`, `/premium` | Feature pages (placeholders for now) | Signed-in users |
 | `/kit` | Component gallery | Development only |
 
 ## Team Workflow

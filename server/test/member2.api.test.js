@@ -4,6 +4,7 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
 import request from "supertest";
 import { env } from "../src/config/env.js";
 import { User } from "../src/modules/users/user.model.js";
@@ -268,4 +269,82 @@ test("Habits: CRUD, partial PATCH, repeatDays/time filtering, and ownership", as
       .send({ value: 1 });
     assert.equal(res.status, 404);
   }
+});
+
+test("Habits: a goal change keeps earlier days, logging before the start moves it back, and future days are refused", async () => {
+  const authA = tokenFor(USER_A);
+
+  const createRes = await request(app)
+    .post("/api/v1/habits")
+    .set("Authorization", authA)
+    .send({ name: "Drink water", goalType: "measurable", targetValue: 2500, unit: "ml", startDate: "2026-11-05", quickAddAmount: 330 });
+  assert.equal(createRes.status, 201);
+  const habitId = createRes.body.data.habit.id;
+  assert.equal(createRes.body.data.habit.startDate, "2026-11-05");
+  assert.equal(createRes.body.data.habit.quickAddAmount, 330);
+
+  // Met the 2,500 ml goal on 5 Nov, then raised it to 3,000 ml from 10 Nov
+  await request(app).post(`/api/v1/habits/${habitId}/progress`).set("Authorization", authA).send({ date: "2026-11-05", value: 2500 });
+  const patchRes = await request(app)
+    .patch(`/api/v1/habits/${habitId}`)
+    .set("Authorization", authA)
+    .send({ targetValue: 3000, date: "2026-11-10" });
+  assert.equal(patchRes.status, 200);
+
+  const historyRes = await request(app).get(`/api/v1/habits/${habitId}?date=2026-11-10&days=7`).set("Authorization", authA);
+  const cells = historyRes.body.data.history.cells;
+  assert.equal(cells.find((c) => c.date === "2026-11-05").state, "met");
+  assert.equal(cells.find((c) => c.date === "2026-11-04").state, "not_started");
+  assert.equal(cells.find((c) => c.date === "2026-11-10").targetValue, 3000);
+
+  // Logging 3 Nov, before the start date, moves the start back to 3 Nov
+  const backfill = await request(app)
+    .post(`/api/v1/habits/${habitId}/progress`)
+    .set("Authorization", authA)
+    .send({ date: "2026-11-03", value: 2000 });
+  assert.equal(backfill.status, 200);
+  assert.equal(backfill.body.data.habit.startDate, "2026-11-03");
+
+  // A day far in the future is refused
+  const future = await request(app)
+    .post(`/api/v1/habits/${habitId}/progress`)
+    .set("Authorization", authA)
+    .send({ date: "2099-01-01", value: 1 });
+  assert.equal(future.status, 400);
+  assert.ok(future.body.error.details.date);
+});
+
+test("Habits: a save that clashes with another one is retried, and gives a 409 if it keeps clashing", async () => {
+  const authA = tokenFor(USER_A);
+  const createRes = await request(app)
+    .post("/api/v1/habits")
+    .set("Authorization", authA)
+    .send({ name: "Lights out", startDate: "2026-11-01" });
+  const habitId = createRes.body.data.habit.id;
+  const doc = habitsStore.find((h) => h._id === habitId);
+  const realSave = doc.save;
+  const clash = () => new mongoose.Error.VersionError({ _doc: { _id: habitId } }, 1, ["logs"]);
+
+  // Clashes once, then saves: the request still succeeds
+  let clashes = 1;
+  doc.save = async function save() {
+    if (clashes-- > 0) throw clash();
+    return realSave.call(this);
+  };
+  const retried = await request(app)
+    .post(`/api/v1/habits/${habitId}/progress`)
+    .set("Authorization", authA)
+    .send({ date: "2026-11-02", value: 1 });
+  assert.equal(retried.status, 200);
+  assert.equal(retried.body.data.habit.today.value, 1);
+
+  // Clashes every time: a clear 409, not a 500
+  doc.save = async () => {
+    throw clash();
+  };
+  const conflict = await request(app)
+    .post(`/api/v1/habits/${habitId}/progress`)
+    .set("Authorization", authA)
+    .send({ date: "2026-11-03", value: 1 });
+  assert.equal(conflict.status, 409);
 });

@@ -286,8 +286,9 @@ These were agreed for the first client release. Update Figma to match.
   free account and build your first workout plan."
 - **Left out until they exist**: "Forgot password?" on login, and the
   Privacy, Terms and Contact links in the landing footer.
-- **Hub calories** shows no daily target ("/ 2,200 kcal"), because no
-  feature sets one yet.
+- **Hub calories** shows no daily target ("/ 2,200 kcal") yet. Meal
+  plans now saves one (`GET /api/v1/meal-plans/targets`), so the hub
+  can show it once the hub's owner wires it in.
 - **Hub on phones**: one column of Today cards and tiles (two columns of
   tiles on tablets). There is no mobile hub in Figma yet.
 - **Exercise library** (`/exercises`, `/exercises/:id`):
@@ -417,6 +418,38 @@ These were agreed for the first client release. Update Figma to match.
     box). Workouts' "Your programme" shows a purple banner for a
     session missed in the last 7 days, with Not now and Adjust
     programme.
+- **Meal plans** (`/meal-plans`, `/meal-plans/shopping-lists/:id`): not
+  in Figma. Built from the Recipes kit, in the Recipes yellow:
+  - Two tabs, Week plan and Shopping lists. The week plan shows 7 days
+    from today (‹ › move a week; "Back to today" returns). Meals can
+    be planned up to 4 weeks ahead: › stops at that week with "You can
+    plan up to 4 weeks ahead, until Thu 14 Jan", and days outside the
+    window have no Add meal ("Nothing was planned." in the past, "Too
+    far ahead to plan yet." after it). Days are shown as day
+    cards in two columns on desktop and one on phones. Today's card is
+    yellow-pale. Each day groups its meals under Breakfast, Lunch,
+    Dinner and Snack. Each meal row has a − / + portion stepper (½
+    serving or 25 g steps), Log, Edit and Remove.
+  - Add meal and Edit open a dialog in the Recipes dialog style: date,
+    meal chips, "Saved recipe" or "Other food", the portion, and a
+    "You'll plan" line with the kcal and macros. Editing can move the
+    meal or replace it with another recipe or food.
+  - A targets card at the top shows the daily targets, with Set or Edit
+    targets (kcal required, macros optional) and the average planned
+    day against the kcal target. Each day's footer has a Target meter
+    per nutrient: a bar plus words ("320 kcal under", "On target",
+    "12 g over"). The bar is yellow under, green on target and red
+    over; the words carry the meaning, not the colour.
+  - Log copies the meal to the food diary and shows a lime "Logged"
+    pill and a success banner with View food diary. A meal whose
+    recipe was deleted shows a pink "Recipe deleted" pill.
+  - Make shopping list turns the rows into checkboxes (unlogged meals
+    ticked) with a bar at the bottom: "3 meals selected", Cancel, Make
+    list. The list page has the list name, "1 of 7 bought", and rows
+    of checkbox, name, grams and ×, with "For Chicken curry" under
+    items from recipes, then an Add an item row. Ticking saves at
+    once; other edits use Save changes. Remove and Delete list ask
+    first with the browser's confirm box.
 
 ## Screen Rules
 
@@ -483,6 +516,28 @@ before building the matching code.
   Playful Input and Choice Chip components; the "You'll add" card
   in Log a serving is built from a frame and Macro Line instances,
   not a component.
+- Habits (`/habits`) is built from the Today, New habit and Empty
+  screens. Not in Figma yet:
+  - the loading state (pale Skeleton tiles);
+  - Edit habit (the New habit dialog filled in, titled "Edit habit");
+    the New habit dialog also has a "Start from an idea" row of
+    Choice Chips and, for measured habits, an "Amount per tap" field;
+  - the Delete habit confirmation (a small dialog with Cancel and a
+    Dark "Delete habit" button);
+  - a "Not scheduled today" group under the tiles: those tiles have
+    a dashed Field Border, a cream fill and a "Log anyway" text button;
+  - the day editor in the history panel: the grid's days are buttons,
+    the picked day gets a thick ink outline, and under the stats a
+    Playful Input ("Total for Tue 15 Dec") and Save total, or Mark
+    done / Clear for a tick habit;
+  - a third Stat Box, Streak, with "Best 14" under the number;
+  - the Undo message: a dark ink bar at the bottom centre with a lime
+    Undo link and a close button, shown after each change;
+  - Undo next to Complete on a finished tick tile, and "+ 250 ml"
+    as a text button next to Complete on a finished measured tile.
+  The history grid starts each week on Monday with empty slots
+  before the first day, adds a "Not scheduled" cell (dashed outline)
+  and a "Before start" cell (pale track outline).
 - Workout sessions has no loading state, Add exercise pop-up,
   Discard confirmation or rest-finished state in Figma yet. The
   Activity pill and Add exercise are not linked in the prototype.

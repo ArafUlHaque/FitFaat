@@ -12,14 +12,22 @@ const paymentTransactionSchema = new mongoose.Schema(
     packageId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Package",
+      default: null,
+    },
+    packageKey: {
+      type: String,
+      enum: ["monthly", "yearly"],
       required: true,
     },
-    tranId: {
-      type: String,
+    durationDays: {
+      type: Number,
       required: true,
-      unique: true,
-      index: true,
-      trim: true,
+      min: 1,
+    },
+    amountMinor: {
+      type: Number,
+      required: true,
+      min: 0,
     },
     amount: {
       type: Number,
@@ -28,24 +36,45 @@ const paymentTransactionSchema = new mongoose.Schema(
     },
     currency: {
       type: String,
-      default: "BDT",
+      default: "usd",
+      lowercase: true,
       trim: true,
     },
     gateway: {
       type: String,
-      default: "SSLCOMMERZ_SANDBOX",
+      default: "STRIPE_CHECKOUT",
+      trim: true,
+    },
+    stripeSessionId: {
+      type: String,
+      default: null,
+      trim: true,
+      index: { unique: true, sparse: true },
+    },
+    stripePaymentIntentId: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+    rawStatus: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+    paymentStatus: {
+      type: String,
+      default: null,
       trim: true,
     },
     status: {
       type: String,
-      enum: ["pending", "processing", "success", "failed", "cancelled"],
+      enum: ["pending", "paid", "failed", "cancelled", "expired"],
       default: "pending",
       index: true,
     },
-    valId: {
-      type: String,
+    paidAt: {
+      type: Date,
       default: null,
-      trim: true,
     },
     verifiedAt: {
       type: Date,
