@@ -1,258 +1,236 @@
 import mongoose from "mongoose";
-import { env } from "../../config/env.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { Package } from "../packages/package.model.js";
+import {
+  getCatalogPackage,
+  getClientUrl,
+  getStripeCurrency,
+} from "../packages/package.catalog.js";
 import { PaymentTransaction } from "./paymentTransaction.model.js";
-import { activateUserSubscription } from "./payment.service.js";
+import {
+  activateUserSubscription,
+  markPendingSessionTerminalStatus,
+  verifyAndFulfillSession,
+} from "./payment.service.js";
+import { stripeGateway } from "./stripe.service.js";
 
-export { activateUserSubscription };
+export { activateUserSubscription, verifyAndFulfillSession };
 
-const SSLCOMMERZ_SESSION_URL = "https://sandbox.sslcommerz.com/gwprocess/v4/api.php";
-const SSLCOMMERZ_VALIDATION_URL = "https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php";
-
-// POST /api/v1/payments/initiate or /api/payments/initiate
-export async function initiatePayment(req, res) {
+// POST /api/v1/payments/checkout-session (and /initiate alias)
+export async function createCheckoutSession(req, res) {
   const body = req.body || {};
-  const { packageId, code, packageCode } = body;
+  const { packageId, packageKey, code, packageCode } = body;
 
-  let pkg = null;
-  if (packageId) {
-    if (mongoose.Types.ObjectId.isValid(packageId)) {
-      pkg = await Package.findById(packageId);
+  let resolvedKey = null;
+  let pkgDoc = null;
+
+  const rawKey = packageKey || code || packageCode;
+  if (typeof rawKey === "string" && rawKey.trim().length > 0) {
+    resolvedKey = rawKey.trim().toLowerCase();
+  }
+
+  if (packageId && mongoose.Types.ObjectId.isValid(packageId)) {
+    pkgDoc = await Package.findById(packageId);
+    if (!resolvedKey && pkgDoc?.isActive) {
+      resolvedKey = pkgDoc.code;
     }
   }
 
-  const rawCode = code || packageCode;
-  if (!pkg && typeof rawCode === "string" && rawCode.trim().length > 0) {
-    pkg = await Package.findOne({
-      code: rawCode.trim().toLowerCase(),
-      isActive: true,
-    });
-  }
-
-  if (!pkg || !pkg.isActive) {
+  const catalog = getCatalogPackage(resolvedKey);
+  if (!catalog) {
     throw new ApiError(400, "Validation failed", {
-      package: "A valid, active packageId or package code is required",
+      package: "A valid packageKey ('monthly' or 'yearly') is required",
     });
   }
 
-  const tranId = `SSLCZ_TEST_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
-  const currency = pkg.currency || "BDT";
-  const storeId = process.env.SSLCOMMERZ_STORE_ID;
-  const storePasswd = process.env.SSLCOMMERZ_STORE_PASSWD;
-
-  let gatewayPageUrl;
-
-  if (storeId && storePasswd) {
-    const payload = new URLSearchParams({
-      store_id: storeId,
-      store_passwd: storePasswd,
-      total_amount: String(pkg.price),
-      currency,
-      tran_id: tranId,
-      success_url: `${env.clientOrigin}/payment/success?tran_id=${encodeURIComponent(tranId)}`,
-      fail_url: `${env.clientOrigin}/payment/fail?tran_id=${encodeURIComponent(tranId)}`,
-      cancel_url: `${env.clientOrigin}/payment/cancel?tran_id=${encodeURIComponent(tranId)}`,
-      emi_option: "0",
-      cus_name: req.user.name || "FitFaat User",
-      cus_email: req.user.email || "user@fitfaat.local",
-      cus_add1: "Dhaka",
-      cus_city: "Dhaka",
-      cus_country: "Bangladesh",
-      cus_phone: "01700000000",
-      shipping_method: "NO",
-      product_name: pkg.name,
-      product_category: "Subscription",
-      product_profile: "non-physical-goods",
-    });
-
-    let sessionRes;
-    try {
-      sessionRes = await fetch(SSLCOMMERZ_SESSION_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: payload.toString(),
-      });
-    } catch {
-      throw new ApiError(502, "Unable to reach SSLCOMMERZ payment gateway");
-    }
-
-    if (!sessionRes.ok) {
-      throw new ApiError(502, "SSLCOMMERZ session initialization failed");
-    }
-
-    const sessionData = await sessionRes.json();
-    if (sessionData?.status !== "SUCCESS" || !sessionData?.GatewayPageURL) {
-      throw new ApiError(
-        502,
-        sessionData?.failedreason || "SSLCOMMERZ did not return a GatewayPageURL",
-      );
-    }
-
-    gatewayPageUrl = sessionData.GatewayPageURL;
-  } else if (process.env.NODE_ENV === "test") {
-    gatewayPageUrl = `/sandbox/sslcommerz?tranId=${tranId}`;
-  } else {
-    throw new ApiError(500, "SSLCOMMERZ credentials are not configured");
+  if (!pkgDoc) {
+    pkgDoc = await Package.findOne({ code: catalog.code, isActive: true });
   }
 
-  const transaction = await PaymentTransaction.create({
+  const currency = getStripeCurrency();
+  const clientUrl = getClientUrl();
+
+  const payment = await PaymentTransaction.create({
     userId: req.user._id,
-    packageId: pkg._id,
-    tranId,
-    amount: pkg.price,
+    packageId: pkgDoc?._id || null,
+    packageKey: catalog.packageKey,
+    durationDays: catalog.durationDays,
+    amountMinor: catalog.amountMinor,
+    amount: catalog.price,
     currency,
-    gateway: "SSLCOMMERZ_SANDBOX",
+    gateway: "STRIPE_CHECKOUT",
     status: "pending",
   });
+
+  let session;
+  try {
+    session = await stripeGateway.createCheckoutSession({
+      mode: "payment",
+      line_items: [
+        {
+          price_data: {
+            currency,
+            unit_amount: catalog.amountMinor,
+            product_data: {
+              name: catalog.name,
+              description: catalog.description,
+            },
+          },
+          quantity: 1,
+        },
+      ],
+      client_reference_id: String(payment._id),
+      customer_email: req.user.email || undefined,
+      metadata: {
+        paymentId: String(payment._id),
+        userId: String(req.user._id),
+        packageKey: catalog.packageKey,
+        durationDays: String(catalog.durationDays),
+      },
+      success_url: `${clientUrl}/premium?payment=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${clientUrl}/premium?payment=cancelled&payment_id=${payment._id}`,
+    });
+  } catch (err) {
+    payment.status = "failed";
+    payment.verifiedAt = new Date();
+    await payment.save();
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(502, "Unable to create Stripe Checkout session");
+  }
+
+  payment.stripeSessionId = session.id;
+  await payment.save();
 
   res.status(201).json({
     success: true,
     data: {
-      transaction,
-      package: pkg,
-      GatewayPageURL: gatewayPageUrl,
-      gatewayUrl: gatewayPageUrl,
+      checkoutUrl: session.url,
+      sessionId: session.id,
+      paymentId: payment._id,
+      payment,
+      package: {
+        ...catalog,
+        currency,
+      },
     },
   });
 }
 
-// POST /api/v1/payments/verify or /api/payments/verify
+// POST /api/v1/payments/verify
 export async function verifyPayment(req, res) {
-  const rawTranId = req.body?.tran_id ?? req.body?.tranId;
-  const rawValId = req.body?.val_id ?? req.body?.valId;
-
-  const fieldErrors = {};
-  if (!rawTranId || typeof rawTranId !== "string" || !rawTranId.trim()) {
-    fieldErrors.tran_id = "tran_id is required and must be a string";
-  }
-  if (!rawValId || typeof rawValId !== "string" || !rawValId.trim()) {
-    fieldErrors.val_id = "val_id is required and must be a string";
-  }
-  if (Object.keys(fieldErrors).length > 0) {
-    throw new ApiError(400, "Validation failed", fieldErrors);
-  }
-
-  const tranId = rawTranId.trim();
-  const valId = rawValId.trim();
-
-  const existingTx = await PaymentTransaction.findOne({ tranId });
-  if (!existingTx) {
-    throw new ApiError(404, "Transaction not found");
-  }
-
-  if (existingTx.userId.toString() !== req.user._id.toString()) {
-    throw new ApiError(403, "You do not have permission to verify this transaction");
-  }
-
-  if (existingTx.status !== "pending") {
-    throw new ApiError(
-      409,
-      `Transaction has already been processed with status '${existingTx.status}'`,
-    );
-  }
-
-  // Atomically claim the pending transaction to prevent concurrent/duplicate double-grants
-  const claimedTx = await PaymentTransaction.findOneAndUpdate(
-    { tranId, userId: req.user._id, status: "pending" },
-    { $set: { status: "processing" } },
-    { new: true },
-  );
-
-  if (!claimedTx) {
-    throw new ApiError(409, "Transaction is already being processed or has been completed");
-  }
-
-  const markFailed = async () => {
-    claimedTx.status = "failed";
-    claimedTx.valId = valId;
-    claimedTx.verifiedAt = new Date();
-    await claimedTx.save();
-  };
-
-  try {
-    const pkg = await Package.findById(claimedTx.packageId);
-    if (!pkg) {
-      await markFailed();
-      throw new ApiError(404, "Associated package not found");
-    }
-
-    const storeId =
-      process.env.SSLCOMMERZ_STORE_ID || (process.env.NODE_ENV === "test" ? "test_store" : "");
-    const storePasswd =
-      process.env.SSLCOMMERZ_STORE_PASSWD || (process.env.NODE_ENV === "test" ? "test_passwd" : "");
-
-    if (!storeId || !storePasswd) {
-      await markFailed();
-      throw new ApiError(500, "SSLCOMMERZ credentials are not configured");
-    }
-
-    const validationUrl = new URL(SSLCOMMERZ_VALIDATION_URL);
-    validationUrl.searchParams.set("val_id", valId);
-    validationUrl.searchParams.set("store_id", storeId);
-    validationUrl.searchParams.set("store_passwd", storePasswd);
-    validationUrl.searchParams.set("format", "json");
-
-    let valRes;
-    try {
-      valRes = await fetch(validationUrl.toString());
-    } catch {
-      await markFailed();
-      throw new ApiError(502, "Unable to reach SSLCOMMERZ validation API");
-    }
-
-    if (!valRes.ok) {
-      await markFailed();
-      throw new ApiError(502, "SSLCOMMERZ validation request failed");
-    }
-
-    const valData = await valRes.json();
-    const isValidStatus = valData?.status === "VALID" || valData?.status === "VALIDATED";
-    const isTranMatch = valData?.tran_id === claimedTx.tranId;
-    const isAmountMatch =
-      valData?.amount !== undefined &&
-      valData?.amount !== null &&
-      Math.abs(Number(valData.amount) - Number(claimedTx.amount)) < 0.01;
-
-    if (!isValidStatus || !isTranMatch || !isAmountMatch) {
-      await markFailed();
-      throw new ApiError(400, "Payment validation failed or transaction details do not match", {
-        status: valData?.status || "INVALID",
-      });
-    }
-
-    claimedTx.status = "success";
-    claimedTx.valId = valData.val_id || valId;
-    claimedTx.verifiedAt = new Date();
-
-    const subscription = await activateUserSubscription(req.user._id, pkg, claimedTx);
-    await claimedTx.save();
-
-    res.json({
-      success: true,
-      data: {
-        transaction: claimedTx,
-        subscription,
-      },
+  const rawSessionId = req.body?.sessionId ?? req.body?.session_id;
+  if (!rawSessionId || typeof rawSessionId !== "string" || !rawSessionId.trim()) {
+    throw new ApiError(400, "Validation failed", {
+      sessionId: "sessionId is required and must be a string",
     });
-  } catch (err) {
-    if (!(err instanceof ApiError)) {
-      await markFailed();
-    }
-    throw err;
   }
-}
 
-// GET /api/v1/payments/history or /api/payments/history
-export async function getPaymentHistory(req, res) {
-  const transactions = await PaymentTransaction.find({ userId: req.user._id })
-    .sort({ createdAt: -1 })
-    .populate("packageId", "name code price currency durationDays features");
+  const result = await verifyAndFulfillSession(rawSessionId.trim(), {
+    userId: req.user._id,
+  });
 
   res.json({
     success: true,
     data: {
-      transactions,
+      status: result.payment.status,
+      fulfilled: result.fulfilled,
+      alreadyProcessed: result.alreadyProcessed,
+      plan: result.entitlement.plan,
+      isPremium: result.entitlement.isPremium,
+      expiresAt: result.entitlement.expiresAt,
+      dailyAiMealPhotoLimit: result.entitlement.dailyAiMealPhotoLimit,
+      payment: result.payment,
+      subscription: result.subscription,
     },
+  });
+}
+
+// POST /api/v1/payments/cancel
+export async function cancelPayment(req, res) {
+  const rawPaymentId = req.body?.paymentId ?? req.body?.payment_id;
+  const rawSessionId = req.body?.sessionId ?? req.body?.session_id;
+
+  let payment = null;
+  if (rawPaymentId && typeof rawPaymentId === "string" && mongoose.Types.ObjectId.isValid(rawPaymentId.trim())) {
+    payment = await PaymentTransaction.findOne({ _id: rawPaymentId.trim() });
+  } else if (rawSessionId && typeof rawSessionId === "string" && rawSessionId.trim()) {
+    payment = await PaymentTransaction.findOne({ stripeSessionId: rawSessionId.trim() });
+  } else {
+    throw new ApiError(400, "Validation failed", {
+      paymentId: "A valid paymentId or sessionId is required",
+    });
+  }
+
+  if (!payment) {
+    throw new ApiError(404, "Payment record not found");
+  }
+
+  if (String(payment.userId) !== String(req.user._id)) {
+    throw new ApiError(403, "You do not have permission to cancel this payment");
+  }
+
+  // Only transition still-pending records to cancelled; never downgrade paid records.
+  const updated = await PaymentTransaction.findOneAndUpdate(
+    { _id: payment._id, userId: req.user._id, status: "pending" },
+    { $set: { status: "cancelled", verifiedAt: new Date() } },
+    { new: true },
+  );
+
+  const finalRecord = updated || payment;
+
+  res.json({
+    success: true,
+    data: {
+      status: finalRecord.status,
+      cancelled: Boolean(updated),
+      payment: finalRecord,
+    },
+  });
+}
+
+// POST /api/v1/payments/webhook (raw body, Stripe signature verified)
+export async function handleStripeWebhook(req, res) {
+  const signature = req.headers["stripe-signature"];
+  const event = stripeGateway.constructWebhookEvent(req.body, signature);
+
+  const session = event?.data?.object;
+
+  switch (event?.type) {
+    case "checkout.session.completed":
+      if (session?.payment_status === "paid") {
+        await verifyAndFulfillSession(session.id);
+      }
+      break;
+    case "checkout.session.async_payment_succeeded":
+      if (session?.id) {
+        await verifyAndFulfillSession(session.id);
+      }
+      break;
+    case "checkout.session.async_payment_failed":
+      if (session) {
+        await markPendingSessionTerminalStatus(session, "failed");
+      }
+      break;
+    case "checkout.session.expired":
+      if (session) {
+        await markPendingSessionTerminalStatus(session, "expired");
+      }
+      break;
+    default:
+      break;
+  }
+
+  res.status(200).json({ received: true });
+}
+
+// GET /api/v1/payments/history
+export async function getPaymentHistory(req, res) {
+  const transactions = await PaymentTransaction.find({ userId: req.user._id })
+    .sort({ createdAt: -1 })
+    .populate("packageId", "name code price amountMinor currency durationDays features");
+
+  res.json({
+    success: true,
+    data: { transactions },
   });
 }

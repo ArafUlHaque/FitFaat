@@ -16,6 +16,7 @@ import measurementRoutes from "./modules/measurements/measurement.routes.js";
 import goalRoutes from "./modules/goals/goal.routes.js";
 import packageRoutes from "./modules/packages/package.routes.js";
 import paymentRoutes from "./modules/payments/payment.routes.js";
+import { handleStripeWebhook } from "./modules/payments/payment.controller.js";
 import subscriptionRoutes from "./modules/subscriptions/subscription.routes.js";
 import weeklyReviewRoutes from "./modules/weekly-review/weeklyReview.routes.js";
 import activityRoutes from "./modules/activities/activity.routes.js";
@@ -23,6 +24,11 @@ import activityRoutes from "./modules/activities/activity.routes.js";
 const app = express();
 
 app.use(cors({ origin: env.clientOrigin }));
+
+// Stripe webhook MUST receive the raw Buffer before global express.json() parses the body.
+app.post("/api/v1/payments/webhook", express.raw({ type: "application/json" }), handleStripeWebhook);
+app.post("/api/payments/webhook", express.raw({ type: "application/json" }), handleStripeWebhook);
+
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/api/v1/health", (req, res) => {

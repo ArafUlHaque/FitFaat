@@ -2,6 +2,7 @@ import { env } from "./config/env.js";
 import { connectDB } from "./config/db.js";
 import app from "./app.js";
 import { seedDefaultPackages } from "./modules/packages/package.controller.js";
+import { dropLegacyPaymentIndexes } from "./modules/payments/payment.service.js";
 
 try {
   await connectDB();
@@ -11,6 +12,7 @@ try {
   process.exit(1);
 }
 
+await dropLegacyPaymentIndexes();
 await seedDefaultPackages();
 
 const port = Number(process.env.PORT) || env.port || 5000;
