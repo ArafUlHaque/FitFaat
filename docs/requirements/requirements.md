@@ -54,7 +54,7 @@ Each member has at least one feature built on an external API.
   interface clearly asks for a food photo.
 - Allow JPEG, PNG, and WebP images up to 5 MB.
 - Validate file size and actual image content on the server.
-- Store uploads outside the source repository.
+- Store uploads in the database, outside the source repository.
 - Meal photos are private to their owner.
 - Deleting a saved meal also removes its stored photo.
 - If the estimate fails, the user can still log the meal manually.

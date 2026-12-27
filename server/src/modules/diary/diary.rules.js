@@ -144,8 +144,7 @@ export function summarizeDailyDiary(entries = []) {
 
 export function formatDiaryEntry(entryDoc) {
   const entry = typeof entryDoc.toJSON === "function" ? entryDoc.toJSON() : { ...entryDoc };
-  delete entry.photoPath;
-  delete entry.photoMimeType;
+  delete entry.photoId;
   return {
     ...entry,
     hasPhoto: Boolean(entry.hasPhoto),
@@ -155,7 +154,7 @@ export function formatDiaryEntry(entryDoc) {
 
 export function formatPhotoEstimate(estimateDoc) {
   const est = typeof estimateDoc.toJSON === "function" ? estimateDoc.toJSON() : { ...estimateDoc };
-  delete est.storagePath;
+  delete est.photoId;
   return {
     ...est,
     photoUrl: `/api/v1/diary/photo-estimates/${est.id}/photo`,
