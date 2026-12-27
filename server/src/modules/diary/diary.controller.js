@@ -1,14 +1,10 @@
-import crypto from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
 import { Readable } from "node:stream";
-import { env } from "../../config/env.js";
 import { isDBConnected } from "../../config/db.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { Subscription } from "../subscriptions/subscription.model.js";
 import { checkIsPremium } from "../subscriptions/subscription.service.js";
 import { isValidISODate, todayLocalISO } from "../habits/habit.rules.js";
-import { DiaryEntry, MealPhotoEstimate } from "./diary.model.js";
+import { DiaryEntry, MealPhoto, MealPhotoEstimate } from "./diary.model.js";
 import {
   buildQuotaSummary,
   formatDiaryEntry,
@@ -29,26 +25,31 @@ function failIfInvalid(errors) {
   if (Object.keys(errors).length) throw new ApiError(400, "Validation failed", errors);
 }
 
-async function removeFileQuietly(filePath) {
-  if (!filePath) return;
-  try {
-    await fs.unlink(filePath);
-  } catch {
-    // Ignore missing files during cleanup
-  }
+async function deletePhoto(photoId, userId) {
+  if (photoId) await MealPhoto.deleteOne({ _id: photoId, user: userId });
 }
 
-async function findOwnEntry(req, { includePhotoPath = false } = {}) {
+// Sends a private meal photo that belongs to the signed-in user.
+async function sendOwnPhoto(req, res, photoId) {
+  const photo = photoId && (await MealPhoto.findOne({ _id: photoId, user: req.userId }));
+  if (!photo) throw new ApiError(404, "Meal photo not found");
+
+  res.setHeader("Content-Type", photo.mimeType);
+  res.setHeader("Cache-Control", "private, max-age=300");
+  res.send(photo.data);
+}
+
+async function findOwnEntry(req, { includePhotoId = false } = {}) {
   const query = DiaryEntry.findOne({ _id: req.params.id, user: req.userId });
-  if (includePhotoPath) query.select("+photoPath +photoMimeType");
+  if (includePhotoId) query.select("+photoId");
   const entry = await query;
   if (!entry) throw new ApiError(404, "Diary entry not found");
   return entry;
 }
 
-async function findOwnEstimate(req, { includeStoragePath = false } = {}) {
+async function findOwnEstimate(req, { includePhotoId = false } = {}) {
   const query = MealPhotoEstimate.findOne({ _id: req.params.id, user: req.userId });
-  if (includeStoragePath) query.select("+storagePath");
+  if (includePhotoId) query.select("+photoId");
   const estimate = await query;
   if (!estimate) throw new ApiError(404, "Meal photo estimate not found");
   return estimate;
@@ -157,33 +158,33 @@ export async function createPhotoEstimate(req, res) {
     );
   }
 
-  const userDir = path.join(env.uploadDir, String(req.userId));
-  await fs.mkdir(userDir, { recursive: true });
-  const fileName = `${crypto.randomUUID()}.${imageInfo.ext}`;
-  const storagePath = path.join(userDir, fileName);
+  // Estimate first, so a failed estimate leaves no photo behind.
+  const suggestion = await estimateMealWithGemini({
+    buffer,
+    mimeType: imageInfo.mimeType,
+    fetchImpl: req.app.locals.geminiFetch || globalThis.fetch,
+  });
 
-  await fs.writeFile(storagePath, buffer);
+  const photo = await MealPhoto.create({
+    user: req.userId,
+    mimeType: imageInfo.mimeType,
+    data: buffer,
+  });
 
-  let suggestion;
+  let estimate;
   try {
-    suggestion = await estimateMealWithGemini({
-      buffer,
+    estimate = await MealPhotoEstimate.create({
+      user: req.userId,
+      date,
+      status: "pending",
+      photoId: photo._id,
       mimeType: imageInfo.mimeType,
-      fetchImpl: req.app.locals.geminiFetch || globalThis.fetch,
+      suggestion,
     });
   } catch (err) {
-    await removeFileQuietly(storagePath);
+    await deletePhoto(photo._id, req.userId);
     throw err;
   }
-
-  const estimate = await MealPhotoEstimate.create({
-    user: req.userId,
-    date,
-    status: "pending",
-    storagePath,
-    mimeType: imageInfo.mimeType,
-    suggestion,
-  });
 
   const quotaAfter = buildQuotaSummary(req.user, quotaBefore.used + 1);
 
@@ -198,20 +199,16 @@ export async function createPhotoEstimate(req, res) {
 
 // GET /api/v1/diary/photo-estimates/:id/photo
 export async function getPendingEstimatePhoto(req, res) {
-  const estimate = await findOwnEstimate(req, { includeStoragePath: true });
-  const fileBuffer = await fs.readFile(estimate.storagePath).catch(() => null);
-  if (!fileBuffer) throw new ApiError(404, "Meal photo file not found");
-
-  res.setHeader("Content-Type", estimate.mimeType);
-  res.setHeader("Cache-Control", "private, max-age=300");
-  res.send(fileBuffer);
+  const estimate = await findOwnEstimate(req, { includePhotoId: true });
+  await sendOwnPhoto(req, res, estimate.photoId);
 }
 
 // DELETE /api/v1/diary/photo-estimates/:id
 export async function discardPhotoEstimate(req, res) {
-  const estimate = await findOwnEstimate(req, { includeStoragePath: true });
+  const estimate = await findOwnEstimate(req, { includePhotoId: true });
+  // A confirmed estimate's photo now belongs to its diary entry, so keep it.
   if (estimate.status === "pending") {
-    await removeFileQuietly(estimate.storagePath);
+    await deletePhoto(estimate.photoId, req.userId);
   }
   await estimate.deleteOne();
   res.json({ success: true, data: { id: estimate.id, deleted: true } });
@@ -222,22 +219,21 @@ export async function createDiaryEntry(req, res) {
   const { errors, value } = validateDiaryEntryCreate(req.body);
   failIfInvalid(errors);
 
-  let photoFields = { hasPhoto: false, photoPath: null, photoMimeType: null };
+  let photoFields = { hasPhoto: false, photoId: null };
   let linkedEstimate = null;
 
   if (value.photoEstimateId) {
     linkedEstimate = await MealPhotoEstimate.findOne({
       _id: value.photoEstimateId,
       user: req.userId,
-    }).select("+storagePath");
+    }).select("+photoId");
 
     if (!linkedEstimate) {
       throw new ApiError(404, "Meal photo estimate not found");
     }
     photoFields = {
       hasPhoto: true,
-      photoPath: linkedEstimate.storagePath,
-      photoMimeType: linkedEstimate.mimeType,
+      photoId: linkedEstimate.photoId,
     };
   }
 
@@ -269,17 +265,9 @@ export async function createDiaryEntry(req, res) {
 
 // GET /api/v1/diary/:id/photo
 export async function getDiaryEntryPhoto(req, res) {
-  const entry = await findOwnEntry(req, { includePhotoPath: true });
-  if (!entry.hasPhoto || !entry.photoPath) {
-    throw new ApiError(404, "Diary entry has no photo");
-  }
-
-  const fileBuffer = await fs.readFile(entry.photoPath).catch(() => null);
-  if (!fileBuffer) throw new ApiError(404, "Meal photo file not found");
-
-  res.setHeader("Content-Type", entry.photoMimeType || "image/jpeg");
-  res.setHeader("Cache-Control", "private, max-age=300");
-  res.send(fileBuffer);
+  const entry = await findOwnEntry(req, { includePhotoId: true });
+  if (!entry.hasPhoto) throw new ApiError(404, "Diary entry has no photo");
+  await sendOwnPhoto(req, res, entry.photoId);
 }
 
 // PATCH /api/v1/diary/:id
@@ -299,11 +287,11 @@ export async function updateDiaryEntry(req, res) {
 
 // DELETE /api/v1/diary/:id
 export async function deleteDiaryEntry(req, res) {
-  const entry = await findOwnEntry(req, { includePhotoPath: true });
+  const entry = await findOwnEntry(req, { includePhotoId: true });
 
-  if (entry.photoPath) {
-    await removeFileQuietly(entry.photoPath);
-    await MealPhotoEstimate.deleteMany({ user: req.userId, storagePath: entry.photoPath });
+  if (entry.photoId) {
+    await deletePhoto(entry.photoId, req.userId);
+    await MealPhotoEstimate.deleteMany({ user: req.userId, photoId: entry.photoId });
   }
 
   await entry.deleteOne();

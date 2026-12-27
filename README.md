@@ -70,7 +70,7 @@ FitFaat/
 
 ### Prerequisites
 
-- Node.js 20 or later
+- Node.js 24 (the version in `.node-version`)
 - A MongoDB connection string (for example, a free MongoDB Atlas
   cluster)
 
@@ -154,6 +154,9 @@ database on MongoDB Atlas. When the client is hosted apart from the
 server, set `VITE_API_URL` in the client to the server's address, and
 set `CLIENT_ORIGIN` and `CLIENT_URL` in the server to the client's
 address.
+
+Render reads the Node version from `.node-version`. Meal photos are
+stored in MongoDB, because the server's disk is wiped on every restart.
 
 ## Documentation
 
