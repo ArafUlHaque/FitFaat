@@ -12,7 +12,7 @@
     "seed:templates": "node src/scripts/seed-programme-templates.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": "24.x"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
