@@ -6,14 +6,22 @@ import { PaymentTransaction } from "./paymentTransaction.model.js";
 import { stripeGateway } from "./stripe.service.js";
 
 /**
- * Drops the legacy SSLCOMMERZ non-sparse unique `tranId_1` index if it still
- * exists in MongoDB, preventing E11000 duplicate-null errors on subsequent payments.
+ * Drops legacy payment indexes (`tranId_1` from SSLCOMMERZ, or an older
+ * `stripeSessionId_1` index without `partialFilterExpression`) and ensures
+ * the partial unique index on `stripeSessionId` is synced.
  */
 export async function dropLegacyPaymentIndexes() {
   try {
     const indexes = await PaymentTransaction.collection.indexes();
     if (indexes.some((idx) => idx.name === "tranId_1")) {
       await PaymentTransaction.collection.dropIndex("tranId_1");
+    }
+    const oldSessionIdx = indexes.find(
+      (idx) => idx.name === "stripeSessionId_1" && !idx.partialFilterExpression,
+    );
+    if (oldSessionIdx) {
+      await PaymentTransaction.collection.dropIndex("stripeSessionId_1");
+      await PaymentTransaction.syncIndexes();
     }
   } catch {
     // Collection may not exist yet on a brand-new database.

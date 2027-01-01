@@ -711,3 +711,60 @@ test("Creating two consecutive Checkout sessions for the same user (with first a
   assert.equal(firstRes.body.data.checkoutUrl, "https://checkout.stripe.com/c/pay/cs_test_consecutive_1");
   assert.equal(secondRes.body.data.checkoutUrl, "https://checkout.stripe.com/c/pay/cs_test_consecutive_2");
 });
+
+test("PaymentTransaction schema uses partialFilterExpression on stripeSessionId and omits it by default", () => {
+  const tx = new PaymentTransaction({
+    userId: new mongoose.Types.ObjectId(),
+    packageKey: "monthly",
+    durationDays: 30,
+    amountMinor: 299,
+    amount: 2.99,
+    currency: "usd",
+  });
+
+  assert.equal(tx.stripeSessionId, undefined);
+  assert.equal("stripeSessionId" in tx.toObject(), false);
+
+  const schemaIndexes = PaymentTransaction.schema.indexes();
+  const sessionIndex = schemaIndexes.find(([fields]) => fields.stripeSessionId === 1);
+  assert.ok(sessionIndex, "Expected schema-level index on stripeSessionId");
+  assert.equal(sessionIndex[1].unique, true);
+  assert.deepEqual(sessionIndex[1].partialFilterExpression, {
+    stripeSessionId: { $type: "string" },
+  });
+});
+
+test("Multiple failed Checkout attempts leave stripeSessionId undefined instead of null", async () => {
+  const createdRecords = [];
+
+  PaymentTransaction.create = async (payload) => {
+    const doc = new PaymentTransaction(payload);
+    doc.save = async function () {
+      return this;
+    };
+    createdRecords.push(doc);
+    return doc;
+  };
+
+  stripeGateway.createCheckoutSession = async () => {
+    throw new Error("Expired API Key provided");
+  };
+
+  const res1 = await request(app)
+    .post("/api/v1/payments/checkout-session")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ packageKey: "monthly" });
+
+  const res2 = await request(app)
+    .post("/api/v1/payments/checkout-session")
+    .set("Authorization", `Bearer ${validToken}`)
+    .send({ packageKey: "yearly" });
+
+  assert.equal(res1.status, 502);
+  assert.equal(res2.status, 502);
+  assert.equal(createdRecords.length, 2);
+  assert.equal(createdRecords[0].status, "failed");
+  assert.equal(createdRecords[1].status, "failed");
+  assert.equal(createdRecords[0].stripeSessionId, undefined);
+  assert.equal(createdRecords[1].stripeSessionId, undefined);
+});

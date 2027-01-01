@@ -47,9 +47,8 @@ const paymentTransactionSchema = new mongoose.Schema(
     },
     stripeSessionId: {
       type: String,
-      default: null,
+      default: undefined,
       trim: true,
-      index: { unique: true, sparse: true },
     },
     stripePaymentIntentId: {
       type: String,
@@ -84,6 +83,14 @@ const paymentTransactionSchema = new mongoose.Schema(
   {
     timestamps: true,
     toJSON: cleanJSON,
+  },
+);
+
+paymentTransactionSchema.index(
+  { stripeSessionId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { stripeSessionId: { $type: "string" } },
   },
 );
 
